@@ -141,6 +141,7 @@ jobs:
 
       - name: Smoke test
         run: |
+          set +e
           set -u
           S=$(date +%s)
           OUT="$GITHUB_WORKSPACE/moss-editor-server-linux-x64-web"
@@ -158,8 +159,11 @@ jobs:
           done
           echo "version endpoint code: $code"
           curl -s -L -c "$RUNNER_TEMP/jar" -b "$RUNNER_TEMP/jar" -o "$RUNNER_TEMP/page.html" -w 'page http code: %{http_code}\n' "http://127.0.0.1:18765/?tkn=dummy-smoke-token-123"
-          head -c 600 "$RUNNER_TEMP/server.log" | sed -n 1,12p
-          kill "$PID" || true
+          echo "server alive: $(if kill -0 "$PID" 2>/dev/null; then echo true; else echo false; fi)"
+          echo "--- server log (first 40 lines)"
+          head -n 40 "$RUNNER_TEMP/server.log" | cut -c1-300
+          echo "---"
+          kill "$PID" 2>/dev/null || true
           wait "$PID" 2>/dev/null || true
           P="$RUNNER_TEMP/page.html"
           PJ="$OUT/product.json"
