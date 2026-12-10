@@ -21,7 +21,6 @@ const drop = {
   serverGreeting: 'upstream value is empty; removed so nothing is printed at start-up',
   serverLicense: 'upstream value is empty; removed with the prompt',
   webviewContentExternalBaseUrlTemplate: 'points at a Microsoft CDN; webviews are served by the server itself (patches/0001)',
-  builtInExtensionsEnabledWithAutoUpdates: 'only listed GitHub.copilot-chat; removed',
 };
 for (const k of Object.keys(drop)) delete p[k];
 
@@ -70,6 +69,7 @@ Object.assign(p, {
     nlsBaseUrl: '',
   },
   linkProtectionTrustedDomains: ['https://open-vsx.org'],
+  builtInExtensionsEnabledWithAutoUpdates: [], // upstream lists only GitHub.copilot-chat; the server needs the key to be a list, so it is empty
   // Telemetry off: no instrumentation key exists in this product, and the flag is explicit.
   enableTelemetry: false,
 });

@@ -184,8 +184,11 @@ jobs:
             console.log('webview base value: '+val);
           "
           echo "STEP-SECONDS smoke $(( $(date +%s) - S ))" | tee -a "$RUNNER_TEMP/timings.txt"
+          # the step fails when the server did not serve the workbench (the report steps still run: they use always())
+          grep -q 'vscode-workbench-web-configuration' "$P" 2>/dev/null
 
       - name: Report sizes and times
+        if: always()
         run: |
           set -u
           OUT="$GITHUB_WORKSPACE/moss-editor-server-linux-x64-web"
@@ -205,6 +208,7 @@ jobs:
           df -h / | tail -1
 
       - name: Trademark and endpoint scan (does not fail the build)
+        if: always()
         continue-on-error: true
         run: |
           set -u
