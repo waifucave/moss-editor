@@ -16,7 +16,7 @@ Unpack an archive and run, from its top folder:
 bin/moss-editor-server --host 127.0.0.1 --port <port> --connection-token-file <file>
 ```
 
-On Windows the launcher is `bin\moss-editor-server.cmd`. The file holds the connection token; the workbench opens at `http://127.0.0.1:<port>/?tkn=<token>`. The build's smoke test starts the server with `--accept-server-license-terms`; pass it too if the server asks for the licence terms.
+On Windows the launcher is `bin\moss-editor-server.cmd`. The file holds the connection token; the workbench opens at `http://127.0.0.1:<port>/?tkn=<token>`.
 
 ## Licence and notices
 

@@ -17,8 +17,8 @@ Extensions come from [Open VSX](https://open-vsx.org). Telemetry is off, and the
   - `0001`: webviews are served by the server itself (same origin) instead of a Microsoft CDN, and the CDN is dropped from the page's `frame-src`.
   - `0002`: the page title and the home-screen app name read "MOSS Editor".
   - `0003`: the build leaves out the built-in Copilot extension.
-  - `0005`: the server registers the agent-host channel as unavailable, so a client request is refused at once instead of forking the removed `agentHostMain.js` (each request would otherwise cost up to six failed forks, `MaxRestarts` = 5 in `ServerAgentHostManager`).
   - `0004`: the output leaves out the Copilot agent-host SDK (`@microsoft/copilot-sdk*`; the server bundle imports four names from it at start-up, so `stubs/copilot-sdk` is copied in as a stand-in that throws when used), `out/nls.metadata.json` (nothing reads it at run time; the server reads `nls.keys.json` and `nls.messages.json`) the two colorize test extensions, the agent host (`out/vs/platform/agentHost`, which only the Copilot/agent chat features start) and the agents-window media (`out/vs/sessions`, 19 MB of images that the web workbench never loads: the sessions window is not an entry point of the server-web build).
+  - `0005`: the server registers the agent-host channel as unavailable, so a client request is refused at once instead of forking the removed `agentHostMain.js` (each request would otherwise cost up to six failed forks, `MaxRestarts` = 5 in `ServerAgentHostManager`).
 - `.github/workflows/build.yml`: builds the five platforms (Linux x64 and arm64, macOS arm64 and x64, Windows x64) on their own runners, smoke-tests the server, prints sizes and times, and prints each archive's name, bytes and SHA-256. A run on a lane branch, or by hand without `release`, publishes nothing.
 - `release.json`, `CHANGELOG.md`, `release/notes.md`, `scripts/release-*.mjs`, `test/`: the release path (below).
 

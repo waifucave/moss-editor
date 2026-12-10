@@ -25,6 +25,7 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     permissions:
+      # The gate reads draft releases, which needs write access; it writes nothing.
       contents: write
     outputs:
       start: ${{ steps.gate.outputs.start }}
