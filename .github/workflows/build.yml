@@ -98,6 +98,7 @@ jobs:
           RESVG_DIR="$RUNNER_TEMP/resvg" node moss-editor/scripts/apply-branding.mjs vscode
           cd vscode
           for p in ../moss-editor/patches/*.patch; do echo "patch: $p"; git apply --verbose "$p"; done
+          node ../moss-editor/scripts/apply-strings.mjs .
           echo "STEP-SECONDS apply $(( $(date +%s) - S ))" | tee -a "$RUNNER_TEMP/timings.txt"
 
       - name: Versions
@@ -169,6 +170,7 @@ jobs:
           set -euo pipefail
           S=$(date +%s)
           mv "$OUT_NAME" "$FINAL"
+          node moss-editor/scripts/rebrand-output.mjs "$FINAL"
           cp vscode/LICENSE.txt "$FINAL/LICENSE.txt"
           cp vscode/ThirdPartyNotices.txt "$FINAL/ThirdPartyNotices.txt"
           cp moss-editor/LICENSE "$FINAL/LICENSE-MOSS-EDITOR.txt"
@@ -241,6 +243,18 @@ jobs:
           echo "launcher --version exit $LRC, output:"; echo "$LVER" | head -5
           line "the launcher runs" "$(if [ "$LRC" = 0 ] && echo "$LVER" | head -1 | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+'; then echo true; else echo false; fi)"
           line "the agent host channel is unavailable (no lazy host registered, nothing forked)" "$(if grep -q "Registered lazy IPC channel" ./server.log; then echo false; elif grep -q "agentHostProxy" ./server.log; then echo true; else echo false; fi)"
+          N="$OUT/out/nls.messages.json"; W="$OUT/out/vs/code/browser/workbench/workbench.js"; C="$OUT/out/vs/code/browser/workbench/callback.html"
+          cnt() { grep -o "$2" "$1" 2>/dev/null | wc -l | tr -d ' '; }
+          echo "counts (before the rebrand, from the previous run's scan: nls.messages.json 'VS Code' 306 / 'Visual Studio Code' 7; workbench.js 87 / 19; callback.html 0 / 2; git, js-debug, typescript package.nls.json 26+11+9 / 3)"
+          echo "counts (after): nls.messages.json 'VS Code' $(cnt "$N" 'VS Code') / 'Visual Studio Code' $(cnt "$N" 'Visual Studio Code'); workbench.js $(cnt "$W" 'VS Code') / $(cnt "$W" 'Visual Studio Code'); callback.html $(cnt "$C" 'VS Code') / $(cnt "$C" 'Visual Studio Code'); page.html $(cnt "$P" 'VS Code') / $(cnt "$P" 'Visual Studio Code')"
+          echo "counts (after): package.nls.json git $(cnt "$OUT/extensions/git/package.nls.json" 'VS Code'), js-debug $(cnt "$OUT/extensions/ms-vscode.js-debug/package.nls.json" 'VS Code'), typescript $(cnt "$OUT/extensions/typescript-language-features/package.nls.json" 'VS Code')+$(cnt "$OUT/extensions/typescript-language-features/package.nls.json" 'Visual Studio Code')"
+          PATCHED=0
+          for f in "$N" "$W" "$P"; do for s in 'bundled with Visual Studio Code' 'Please reload Visual Studio Code' 'Please restart VS Code' 'The core editor in VS Code'; do PATCHED=$((PATCHED + $(cnt "$f" "$s"))); done; done
+          PATCHED=$((PATCHED + $(cnt "$C" 'Visual Studio Code')))
+          echo "patched strings still present: $PATCHED"
+          line "the page, nls.messages.json, workbench.js and callback.html hold none of the patched strings" "$(if [ "$PATCHED" = 0 ]; then echo true; else echo false; fi)"
+          EXTLEFT=$(( $(cnt "$OUT/extensions/git/package.nls.json" 'VS Code') + $(cnt "$OUT/extensions/ms-vscode.js-debug/package.nls.json" 'VS Code') + $(cnt "$OUT/extensions/typescript-language-features/package.nls.json" 'VS Code') + $(cnt "$OUT/extensions/typescript-language-features/package.nls.json" 'Visual Studio Code') ))
+          line "the git, js-debug and typescript settings descriptions do not name VS Code" "$(if [ "$EXTLEFT" = 0 ]; then echo true; else echo false; fi)"
           line "the agent host (out/vs/platform/agentHost) is left out" "$(if [ -e "$OUT/out/vs/platform/agentHost" ]; then echo false; else echo true; fi)"
           line "the agent sessions media (out/vs/sessions) is left out" "$(if [ -e "$OUT/out/vs/sessions" ]; then echo false; else echo true; fi)"
           line "mermaid-markdown-features is kept" "$(if [ -d "$OUT/extensions/mermaid-markdown-features" ]; then echo true; else echo false; fi)"

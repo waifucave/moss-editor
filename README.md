@@ -32,7 +32,7 @@ The server sends no `X-Frame-Options` and no `frame-ancestors` directive, so the
 
 ## Strings still to patch
 
-The user-visible "Visual Studio Code" strings are left for a later patch. Where they are: "bundled with Visual Studio Code" (`src/vs/workbench/contrib/extensions/browser/extensionsWorkbenchService.ts`), the "Please reload Visual Studio Code" messages, the Interactive Playground walkthrough, and `src/vs/code/browser/workbench/callback.html`. The build prints a per-pattern scan of the output (see the last workflow step) that scopes the rest.
+`scripts/apply-strings.mjs` rewrites "Visual Studio Code" and "VS Code" to "MOSS Editor" on every `localize()` line of `src/vs/{workbench,platform,code,server}` (tests, sessions, agentHost and copilot skipped), and in three files that do not use `localize()`: the system-extension notice (`extensionsWorkbenchService.ts`), the Interactive Playground and `callback.html`. `scripts/rebrand-output.mjs` does the same on the built-in extensions' `package.nls.json` after the build. Not rebranded: extension READMEs, comments, ids, URLs and multi-line `localize()` calls. The build prints a per-pattern scan of the output (see the last workflow step) that scopes the rest.
 
 ## Licence
 
