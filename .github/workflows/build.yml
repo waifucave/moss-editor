@@ -136,6 +136,11 @@ jobs:
           set -euo pipefail
           S=$(date +%s)
           mv "$OUT_NAME" moss-editor-server-linux-x64-web
+          cp vscode/LICENSE.txt moss-editor-server-linux-x64-web/LICENSE.txt
+          cp vscode/ThirdPartyNotices.txt moss-editor-server-linux-x64-web/ThirdPartyNotices.txt
+          cp moss-editor/LICENSE moss-editor-server-linux-x64-web/LICENSE-MOSS-EDITOR.txt
+          echo "top folder of the archive:"
+          ls -la moss-editor-server-linux-x64-web
           tar -czf "$RUNNER_TEMP/moss-editor-server-linux-x64-web.tar.gz" moss-editor-server-linux-x64-web
           echo "STEP-SECONDS package $(( $(date +%s) - S ))" | tee -a "$RUNNER_TEMP/timings.txt"
 
@@ -167,25 +172,32 @@ jobs:
           wait "$PID" 2>/dev/null || true
           P="$RUNNER_TEMP/page.html"
           PJ="$OUT/product.json"
+          SM="$RUNNER_TEMP/smoke.txt"; : > "$SM"
           b() { if "$@" >/dev/null 2>&1; then echo true; else echo false; fi; }
-          echo "serves the workbench: $(b grep -q 'vscode-workbench-web-configuration' "$P")"
-          echo "the page names MOSS Editor: $(b grep -q 'MOSS Editor' "$P")"
-          echo "product.json has no Code - OSS / Visual Studio Code / Copilot: $(if grep -qiE 'Code - OSS|Visual Studio Code|Copilot' "$PJ"; then echo false; else echo true; fi)"
-          echo "extensionsGallery is Open VSX: $(b node -e "const p=require('$PJ').extensionsGallery;process.exit(p&&p.serviceUrl.startsWith('https://open-vsx.org/')?0:1)")"
+          line() { echo "$1: $2" | tee -a "$SM"; }
+          line "serves the workbench" "$(if [ "$code" = 200 ] && grep -q 'vscode-workbench-web-configuration' "$P" 2>/dev/null; then echo true; else echo false; fi)"
+          line "the page names MOSS Editor" "$(b grep -q 'MOSS Editor' "$P")"
+          line "product.json has no Code - OSS / Visual Studio Code / Copilot" "$(if grep -qiE 'Code - OSS|Visual Studio Code|Copilot' "$PJ"; then echo false; else echo true; fi)"
+          line "extensionsGallery is Open VSX" "$(b node -e "const p=require('$PJ').extensionsGallery;process.exit(p&&p.serviceUrl.startsWith('https://open-vsx.org/')?0:1)")"
           node -e "
-            const fs=require('fs');const h=fs.readFileSync('$P','utf8');
-            const m=/id=\"vscode-workbench-web-configuration\" data-settings=\"([^\"]*)\"/.exec(h);
+            const fs=require('fs');
             let ok=false,val='(none)';
+            try{const h=fs.readFileSync('$P','utf8');
+            const m=/id=\"vscode-workbench-web-configuration\" data-settings=\"([^\"]*)\"/.exec(h);
             if(m){const j=JSON.parse(m[1].replace(/&quot;/g,'\"').replace(/&#39;/g,\"'\").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&'));
               val=(j.productConfiguration||{}).webviewContentExternalBaseUrlTemplate||'(unset)';
-              ok=!!(j.productConfiguration||{}).webviewContentExternalBaseUrlTemplate && !/vscode-cdn|microsoft|visualstudio/i.test(val);}
+              ok=!!(j.productConfiguration||{}).webviewContentExternalBaseUrlTemplate && !/vscode-cdn|microsoft|visualstudio/i.test(val);}}catch(e){}
             const pj=require('$PJ'); const prod=pj.webviewContentExternalBaseUrlTemplate;
             console.log('webview base is not a Microsoft CDN: '+(ok&&!(prod&&/vscode-cdn|microsoft/i.test(prod))));
             console.log('webview base value: '+val);
-          "
+          " | tee -a "$SM"
+          line "the archive holds LICENSE.txt and ThirdPartyNotices.txt" "$(if [ -s "$OUT/LICENSE.txt" ] && [ -s "$OUT/ThirdPartyNotices.txt" ] && [ -s "$OUT/LICENSE-MOSS-EDITOR.txt" ]; then echo true; else echo false; fi)"
+          line "the Copilot SDK is left out" "$(if find "$OUT" -maxdepth 4 -path '*node_modules/@microsoft/copilot-sdk*' | grep -q .; then echo false; else echo true; fi)"
+          line "nls.metadata.json is left out" "$(if [ -e "$OUT/out/nls.metadata.json" ]; then echo false; else echo true; fi)"
+          line "the colorize test extensions are left out" "$(if ls "$OUT/extensions" | grep -q colorize; then echo false; else echo true; fi)"
           echo "STEP-SECONDS smoke $(( $(date +%s) - S ))" | tee -a "$RUNNER_TEMP/timings.txt"
-          # the step fails when the server did not serve the workbench (the report steps still run: they use always())
-          grep -q 'vscode-workbench-web-configuration' "$P" 2>/dev/null
+          # fail the step when any line above is false (the report steps still run: they use always())
+          if grep -q ': false' "$SM"; then echo "SMOKE FAILED"; exit 1; fi
 
       - name: Report sizes and times
         if: always()
@@ -206,6 +218,9 @@ jobs:
           N=$(stat -c%s "$OUT/node")
           echo "bundled node bytes: $N ($(awk -v b=$N 'BEGIN{printf "%.1f", b/1048576}') MB)"
           df -h / | tail -1
+          echo "--- 15 largest folders (du -sh, depth 3)"
+          du -h --max-depth=3 "$OUT" | sort -rh | sed -n 2,16p
+          echo "--- bundled node: $(du -sh "$OUT/node" | cut -f1)"
 
       - name: Trademark and endpoint scan (does not fail the build)
         if: always()

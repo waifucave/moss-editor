@@ -17,11 +17,21 @@ Extensions come from [Open VSX](https://open-vsx.org). Telemetry is off, and the
   - `0001`: webviews are served by the server itself (same origin) instead of a Microsoft CDN, and the CDN is dropped from the page's `frame-src`.
   - `0002`: the page title and the home-screen app name read "MOSS Editor".
   - `0003`: the build leaves out the built-in Copilot extension.
+  - `0004`: the output leaves out the Copilot agent-host SDK (`@microsoft/copilot-sdk*`), `out/nls.metadata.json` (nothing reads it at run time; the server reads `nls.keys.json` and `nls.messages.json`) and the two colorize test extensions.
 - `.github/workflows/build.yml`: builds Linux x64 on a runner, smoke-tests the server and prints sizes and times. Nothing is uploaded.
 
 ## Notes for the panel embed (not built yet)
 
 The server sends no `X-Frame-Options` and no `frame-ancestors` directive, so the workbench can be framed as it stands. The page's own Content-Security-Policy is `frame-src 'self' data:` (for the webviews, which are same-origin) and the connection token is carried by a cookie (`SameSite=Lax`), so a framing page on another origin will need the token passed in the URL (`?tkn=`) on the first load and a `SameSite=None; Secure` cookie, or the panel and the server served from one site. Use `--connection-token-file` for the token.
+
+## Notes on running the server
+
+- Webviews are served from the server's own origin, so every webview shares one origin with the workbench and a webview's scripts share the workbench's origin. MOSS opens the server on 127.0.0.1 for the person's own use.
+- Behind a TLS proxy the proxy must send `X-Forwarded-Proto: https` (and the usual `X-Forwarded-Host`), or the webview base is built with `http`.
+
+## Strings still to patch
+
+The user-visible "Visual Studio Code" strings are left for a later patch. Where they are: "bundled with Visual Studio Code" (`src/vs/workbench/contrib/extensions/browser/extensionsWorkbenchService.ts`), the "Please reload Visual Studio Code" messages, the Interactive Playground walkthrough, and `src/vs/code/browser/workbench/callback.html`. The build prints a per-pattern scan of the output (see the last workflow step) that scopes the rest.
 
 ## Licence
 
