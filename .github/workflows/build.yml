@@ -193,8 +193,9 @@ jobs:
           S=$(date +%s)
           OUT="./$FINAL"
           echo "dummy-smoke-token-123" > ./smoke-token.txt
+          TOKF="$(pwd -W 2>/dev/null || pwd)/smoke-token.txt"
           ls "$OUT/bin" || true
-          "$OUT/node$EXE" "$OUT/out/server-main.js" --host 127.0.0.1 --port 18765 --connection-token-file ./smoke-token.txt --accept-server-license-terms > ./server.log 2>&1 &
+          "$OUT/node$EXE" "$OUT/out/server-main.js" --host 127.0.0.1 --port 18765 --connection-token-file "$TOKF" --accept-server-license-terms > ./server.log 2>&1 &
           PID=$!
           echo "server pid $PID"
           code=000
