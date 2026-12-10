@@ -7,7 +7,7 @@
 // Not touched: comments, ids, URLs (they hold no spaced phrase), extension READMEs.
 // Extension package.nls.json files are rebranded on the build output (scripts/rebrand-output.mjs): the js-debug extension arrives after this step.
 import { readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 
 const root = process.argv[2];
 if (!root) { console.error('usage: apply-strings.mjs <vscode dir>'); process.exit(2); }
@@ -17,11 +17,13 @@ const rebrand = s => PHRASES.reduce((t, [re, to]) => t.replace(re, to), s);
 const count = s => PHRASES.reduce((n, [re]) => n + (s.match(re)?.length ?? 0), 0);
 
 const SKIP = /(^|\/)(test|tests|sessions|agentHost|copilot)(\/|$)/;
+// The exact counts for upstream 1.150.0, the same on every platform. Any difference (upstream drift, or a platform reading paths differently) fails the build.
+const EXPECTED_LINES = 255, EXPECTED_FILES = 96;
 let files = 0, lines = 0;
 function walk(dir) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
-    const rel = p.slice(root.length + 1);
+    const rel = p.slice(root.length + 1).split(sep).join('/');
     if (SKIP.test(rel)) continue;
     if (e.isDirectory()) { walk(p); continue; }
     if (!e.name.endsWith('.ts') || e.name.endsWith('.test.ts')) continue;
@@ -41,7 +43,7 @@ function walk(dir) {
 }
 for (const d of ['workbench', 'platform', 'code', 'server']) walk(join(root, 'src', 'vs', d));
 console.log(`localize lines rebranded: ${lines} in ${files} files`);
-if (lines < 50) { console.error('expected many more localize lines; the upstream layout changed'); process.exit(1); }
+if (lines !== EXPECTED_LINES || files !== EXPECTED_FILES) { console.error(`expected ${EXPECTED_LINES} lines in ${EXPECTED_FILES} files, got ${lines} in ${files}`); process.exit(1); }
 
 const explicit = [
   'src/vs/workbench/contrib/extensions/browser/extensionsWorkbenchService.ts', // "bundled with Visual Studio Code" notice (a template literal)
