@@ -19,7 +19,8 @@ Extensions come from [Open VSX](https://open-vsx.org). Telemetry is off, and the
   - `0003`: the build leaves out the built-in Copilot extension.
   - `0005`: the server registers the agent-host channel as unavailable, so a client request is refused at once instead of forking the removed `agentHostMain.js` (each request would otherwise cost up to six failed forks, `MaxRestarts` = 5 in `ServerAgentHostManager`).
   - `0004`: the output leaves out the Copilot agent-host SDK (`@microsoft/copilot-sdk*`; the server bundle imports four names from it at start-up, so `stubs/copilot-sdk` is copied in as a stand-in that throws when used), `out/nls.metadata.json` (nothing reads it at run time; the server reads `nls.keys.json` and `nls.messages.json`) the two colorize test extensions, the agent host (`out/vs/platform/agentHost`, which only the Copilot/agent chat features start) and the agents-window media (`out/vs/sessions`, 19 MB of images that the web workbench never loads: the sessions window is not an entry point of the server-web build).
-- `.github/workflows/build.yml`: builds Linux x64 on a runner, smoke-tests the server and prints sizes and times. Nothing is uploaded.
+- `.github/workflows/build.yml`: builds the five platforms (Linux x64 and arm64, macOS arm64 and x64, Windows x64) on their own runners, smoke-tests the server, prints sizes and times, and prints each archive's name, bytes and SHA-256. A run on a lane branch, or by hand without `release`, publishes nothing.
+- `release.json`, `CHANGELOG.md`, `release/notes.md`, `scripts/release-*.mjs`, `test/`: the release path (below).
 
 ## Notes for the panel embed (not built yet)
 
@@ -33,6 +34,10 @@ The server sends no `X-Frame-Options` and no `frame-ancestors` directive, so the
 ## Rebranded strings
 
 `scripts/apply-strings.mjs` rewrites "Visual Studio Code" and "VS Code" to "MOSS Editor" on every `localize()` line of `src/vs/{workbench,platform,code,server}` (tests, sessions, agentHost and copilot skipped), and in three files that do not use `localize()`: the system-extension notice (`extensionsWorkbenchService.ts`), the Interactive Playground and `callback.html`. `scripts/rebrand-output.mjs` does the same on the built-in extensions' `package.nls.json` after the build. Not rebranded: extension READMEs, comments, ids, URLs and multi-line `localize()` calls. The build prints a per-pattern scan of the output (see the last workflow step) that scopes the rest.
+
+## Releases
+
+A release is started by hand: run the `build` workflow on `main` with `release` checked. The tag is `v<upstream version>-moss.<n>`, from `release.json` (`upstream` must equal the tag in `upstream.json`; `moss` is `<n>`), and `CHANGELOG.md` needs a section headed with the tag. The gate refuses a run that is not on `main`, or when the tag or a release for it exists. The run builds and smoke-tests all five platforms, makes a draft pre-release with the five archives and `SHA256SUMS`, downloads every file back and compares its SHA-256 with what was built, then publishes. A failure before publishing deletes only the draft that run made. Every run prints each archive's name, bytes and SHA-256 in one block. The gate and the file list are tested by `node --test test/release.test.mjs`.
 
 ## Licence
 

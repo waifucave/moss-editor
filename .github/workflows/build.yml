@@ -4,6 +4,11 @@ on:
   push:
     branches: ['lane/**']
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'Make the release: the tag v<upstream>-moss.<n> from release.json and a pre-release with the five archives (on main only)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,7 +18,41 @@ defaults:
     shell: bash
 
 jobs:
+  # The release gate (scripts/release-gate.mjs), before anything is built: release.json and
+  # upstream.json agree and CHANGELOG.md has a section for the tag; with the release box checked
+  # the run is on main and neither the tag nor a release for it exists. Changes nothing (write
+  # access only so that the token can see draft releases).
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      start: ${{ steps.gate.outputs.start }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Release check
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: node scripts/release-gate.mjs --github
+
+  # The tests of the gate's rules and of the file list (node --test, no network).
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test test/release.test.mjs
+
   build:
+    needs: [check, tests]
     name: ${{ matrix.id }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
@@ -263,6 +302,15 @@ jobs:
           # fail the step when any line above is false (the report steps still run: they use always())
           if grep -q ': false' "$SM"; then echo "SMOKE FAILED"; exit 1; fi
 
+      - name: Keep the archive for the release job
+        uses: actions/upload-artifact@v4
+        with:
+          name: moss-editor-${{ matrix.id }}
+          path: ${{ env.ARCH_FILE }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
       - name: Report sizes and times
         if: always()
         run: |
@@ -285,3 +333,82 @@ jobs:
             echo "=== pattern '$pat': $total occurrences in $files files; top 15:"
             head -15 "$RUNNER_TEMP/scan.txt"
           done
+
+  # Every run: the archives downloaded exactly as the release job reads them (one folder, merged),
+  # checked to be the five and nothing else, and each one's name, bytes and SHA-256 printed in one
+  # block for MOSS's lock file. Nothing is published here.
+  archives:
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: moss-editor-*
+          path: dist
+          merge-multiple: true
+      - name: The archives, as the release job reads them
+        run: |
+          find dist -exec ls -ld {} + | sort -k9
+          node scripts/release.mjs sums
+
+  # The release, when the run was started by hand with the release box checked, on main: the gate
+  # again, a draft pre-release with the five archives and SHA256SUMS, every file downloaded back
+  # and compared by SHA-256 with what was built, the tag read again, then published. A failure
+  # before publishing deletes the draft this run made, and nothing else. Two release runs never
+  # overlap.
+  release:
+    needs: [check, archives]
+    if: needs.check.outputs.start == 'dispatch'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: moss-editor-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: moss-editor-*
+          path: dist
+          merge-multiple: true
+      - name: Release check (again, right before the release is made)
+        id: gate
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: node scripts/release-gate.mjs --github
+      - name: Create the draft
+        id: draft
+        env:
+          TAG: ${{ steps.gate.outputs.tag }}
+          VERSION: ${{ steps.gate.outputs.version }}
+        run: |
+          node scripts/release.mjs sums
+          node scripts/release.mjs draft
+      - name: Check the draft's files against the build
+        env:
+          RELEASE_ID: ${{ steps.draft.outputs.id }}
+        run: node scripts/release.mjs files
+      - name: Publish (the tag read again first)
+        env:
+          TAG: ${{ steps.gate.outputs.tag }}
+          RELEASE_ID: ${{ steps.draft.outputs.id }}
+        run: node scripts/release.mjs publish
+      - name: Check the tag and the release
+        env:
+          TAG: ${{ steps.gate.outputs.tag }}
+          RELEASE_ID: ${{ steps.draft.outputs.id }}
+        run: node scripts/release.mjs verify
+      - name: Clean up after a failure (only the draft this run made)
+        if: failure()
+        env:
+          TAG: ${{ steps.gate.outputs.tag }}
+          RELEASE_ID: ${{ steps.draft.outputs.id }}
+        run: node scripts/release.mjs cleanup
