@@ -1,0 +1,42 @@
+diff --git a/src/vs/server/node/webClientServer.ts b/src/vs/server/node/webClientServer.ts
+index 6485c3f1..0382154d 100644
+--- a/src/vs/server/node/webClientServer.ts
++++ b/src/vs/server/node/webClientServer.ts
+@@ -134,6 +134,11 @@ export function isSafeBasePath(basePath: string): boolean {
+ 		&& !/[?#\\]|[\u0000-\u001F\u007F]/.test(basePath);
+ }
+ 
++// MOSS Editor: when the workbench is shown in a frame of another site, the token cookie must be SameSite=None; Secure
++// (127.0.0.1 is a secure context). Without MOSS_EDITOR_FRAMED the behaviour is unchanged.
++const MOSS_FRAMED = process.env['MOSS_EDITOR_FRAMED'] === '1';
++const MOSS_COOKIE_OPTIONS: { sameSite: 'lax' | 'none'; secure?: boolean } = MOSS_FRAMED ? { sameSite: 'none', secure: true } : { sameSite: 'lax' };
++
+ export function createScriptNonce(): string {
+ 	return crypto.randomBytes(16).toString('base64url');
+ }
+@@ -343,7 +348,7 @@ export class WebClientServer {
+ 				connectionTokenCookieName,
+ 				queryConnectionToken,
+ 				{
+-					sameSite: 'lax',
++					...MOSS_COOKIE_OPTIONS,
+ 					maxAge: 60 * 60 * 24 * 7 /* 1 week */
+ 				}
+ 			);
+@@ -450,6 +455,7 @@ export class WebClientServer {
+ 			folderUri: resolveWorkspaceURI(this._environmentService.args['default-folder']),
+ 			workspaceUri: resolveWorkspaceURI(this._environmentService.args['default-workspace']),
+ 			productConfiguration,
++			configurationDefaults: MOSS_FRAMED ? { 'window.autoDetectColorScheme': true } : undefined,
+ 			callbackRoute: callbackRoute
+ 		};
+ 
+@@ -516,7 +522,7 @@ export class WebClientServer {
+ 				connectionTokenCookieName,
+ 				this._connectionToken.value,
+ 				{
+-					sameSite: 'lax',
++					...MOSS_COOKIE_OPTIONS,
+ 					maxAge: 60 * 60 * 24 * 7 /* 1 week */
+ 				}
+ 			);
