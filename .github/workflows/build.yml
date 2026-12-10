@@ -8,15 +8,35 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  linux-x64:
-    runs-on: ubuntu-24.04
+  build:
+    name: ${{ matrix.id }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: linux-x64,    runner: ubuntu-24.04,     platform: linux,  arch: x64,   exe: '',     archive: tar }
+          - { id: linux-arm64,  runner: ubuntu-24.04-arm, platform: linux,  arch: arm64, exe: '',     archive: tar }
+          - { id: darwin-arm64, runner: macos-15,         platform: darwin, arch: arm64, exe: '',     archive: tar }
+          - { id: darwin-x64,   runner: macos-15-intel,   platform: darwin, arch: x64,   exe: '',     archive: tar }
+          - { id: win32-x64,    runner: windows-2025,     platform: win32,  arch: x64,   exe: '.exe', archive: zip }
     env:
-      VSCODE_ARCH: x64
-      NPM_ARCH: x64
-      OUT_NAME: vscode-reh-web-linux-x64
+      PLATFORM: ${{ matrix.platform }}
+      ARCH: ${{ matrix.arch }}
+      EXE: ${{ matrix.exe }}
+      OUT_NAME: vscode-reh-web-${{ matrix.platform }}-${{ matrix.arch }}
+      FINAL: moss-editor-server-${{ matrix.platform }}-${{ matrix.arch }}-web
     steps:
+      - name: Long paths on Windows
+        if: matrix.platform == 'win32'
+        run: git config --global core.longpaths true
+
       - name: Check out this repo
         uses: actions/checkout@v4
         with:
@@ -48,28 +68,27 @@ jobs:
           test "$got" = "${{ steps.up.outputs.sha }}"
 
       - name: Free disk on the runner
+        if: matrix.platform == 'linux'
         run: |
-          if [ "$GITHUB_ACTIONS" = "true" ] && [ "$RUNNER_ENVIRONMENT" = "github-hosted" ]; then
-            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          fi
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
-
-      - name: Apply overlay, icons and patches
-        run: |
-          set -euo pipefail
-          S=$(date +%s)
-          sudo apt-get update
-          sudo apt-get install -y librsvg2-bin imagemagick
-          node moss-editor/scripts/apply-product.mjs vscode
-          node moss-editor/scripts/apply-branding.mjs vscode
-          cd vscode
-          for p in ../moss-editor/patches/*.patch; do echo "patch: $p"; git apply --verbose "$p"; done
-          echo "STEP-SECONDS apply $(( $(date +%s) - S ))" | tee -a "$RUNNER_TEMP/timings.txt"
 
       - name: Set up Node from the source's .nvmrc
         uses: actions/setup-node@v4
         with:
           node-version-file: vscode/.nvmrc
+
+      - name: Apply overlay, icons and patches
+        run: |
+          set -euo pipefail
+          S=$(date +%s)
+          mkdir -p "$RUNNER_TEMP/resvg"
+          (cd "$RUNNER_TEMP/resvg" && npm init -y >/dev/null && npm install @resvg/resvg-js)
+          node moss-editor/scripts/apply-product.mjs vscode
+          RESVG_DIR="$RUNNER_TEMP/resvg" node moss-editor/scripts/apply-branding.mjs vscode
+          cd vscode
+          for p in ../moss-editor/patches/*.patch; do echo "patch: $p"; git apply --verbose "$p"; done
+          echo "STEP-SECONDS apply $(( $(date +%s) - S ))" | tee -a "$RUNNER_TEMP/timings.txt"
 
       - name: Versions
         run: |
@@ -77,10 +96,12 @@ jobs:
           echo "npm $(npm --version)"
           echo "nvmrc $(cat vscode/.nvmrc)"
 
-      - name: System packages
+      - name: System packages (Linux)
+        if: matrix.platform == 'linux'
         run: |
           set -euo pipefail
           S=$(date +%s)
+          sudo apt-get update
           cd vscode
           mapfile -t pk < <(grep -v '^[[:space:]]*$' .github/actions/install-linux-packages/packages.txt)
           sudo apt-get install -y build-essential libx11-dev libsecret-1-dev "${pk[@]}"
@@ -103,10 +124,9 @@ jobs:
           for i in 1 2 3 4 5; do pnpm install --frozen-lockfile && break; [ $i -eq 5 ] && exit 1; echo "retry $i"; done
           echo "STEP-SECONDS install-build-deps $(( $(date +%s) - S ))" | tee -a "$RUNNER_TEMP/timings.txt"
 
-      - name: Install dependencies (npm ci equivalent, upstream uses pnpm)
+      - name: Install dependencies (upstream uses pnpm)
         working-directory: vscode
         env:
-          npm_config_arch: x64
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
           ONNXRUNTIME_NODE_INSTALL: skip
@@ -115,33 +135,45 @@ jobs:
         run: |
           set -euo pipefail
           S=$(date +%s)
-          source ./build/azure-pipelines/linux/setup-env.sh
+          if [ "${{ matrix.id }}" = "linux-x64" ]; then
+            export npm_config_arch=x64 VSCODE_ARCH=x64
+            source ./build/azure-pipelines/linux/setup-env.sh
+          fi
           pnpm run preinstall
           for i in 1 2 3 4 5; do pnpm install --frozen-lockfile && break; [ $i -eq 5 ] && exit 1; echo "retry $i"; done
           echo "STEP-SECONDS install $(( $(date +%s) - S ))" | tee -a "$RUNNER_TEMP/timings.txt"
 
-      - name: Build reh-web linux x64 (minified)
+      - name: Build reh-web (minified)
         working-directory: vscode
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           S=$(date +%s)
-          pnpm run gulp vscode-reh-web-linux-x64-min
+          pnpm run gulp vscode-reh-web-${PLATFORM}-${ARCH}-min
           echo "STEP-SECONDS gulp-build $(( $(date +%s) - S ))" | tee -a "$RUNNER_TEMP/timings.txt"
-          ls -la "$GITHUB_WORKSPACE/$OUT_NAME" | head -30
+          ls -la "../$OUT_NAME" | head -30
 
-      - name: Package (.tar.gz, not uploaded)
+      - name: Package (not uploaded)
         run: |
           set -euo pipefail
           S=$(date +%s)
-          mv "$OUT_NAME" moss-editor-server-linux-x64-web
-          cp vscode/LICENSE.txt moss-editor-server-linux-x64-web/LICENSE.txt
-          cp vscode/ThirdPartyNotices.txt moss-editor-server-linux-x64-web/ThirdPartyNotices.txt
-          cp moss-editor/LICENSE moss-editor-server-linux-x64-web/LICENSE-MOSS-EDITOR.txt
+          mv "$OUT_NAME" "$FINAL"
+          cp vscode/LICENSE.txt "$FINAL/LICENSE.txt"
+          cp vscode/ThirdPartyNotices.txt "$FINAL/ThirdPartyNotices.txt"
+          cp moss-editor/LICENSE "$FINAL/LICENSE-MOSS-EDITOR.txt"
+          mkdir -p "$FINAL/node_modules/@microsoft/copilot-sdk"
+          cp moss-editor/stubs/copilot-sdk/* "$FINAL/node_modules/@microsoft/copilot-sdk/"
           echo "top folder of the archive:"
-          ls -la moss-editor-server-linux-x64-web
-          tar -czf "$RUNNER_TEMP/moss-editor-server-linux-x64-web.tar.gz" moss-editor-server-linux-x64-web
+          ls -la "$FINAL"
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            ARCH_FILE="$FINAL.zip"
+            7z a -tzip -mx=6 -bso0 -bsp0 "$ARCH_FILE" "$FINAL"
+          else
+            ARCH_FILE="$FINAL.tar.gz"
+            tar -czf "$ARCH_FILE" "$FINAL"
+          fi
+          echo "ARCH_FILE=$ARCH_FILE" >> "$GITHUB_ENV"
           echo "STEP-SECONDS package $(( $(date +%s) - S ))" | tee -a "$RUNNER_TEMP/timings.txt"
 
       - name: Smoke test
@@ -149,11 +181,10 @@ jobs:
           set +e
           set -u
           S=$(date +%s)
-          OUT="$GITHUB_WORKSPACE/moss-editor-server-linux-x64-web"
-          TOK="$RUNNER_TEMP/token.txt"
-          echo "dummy-smoke-token-123" > "$TOK"
+          OUT="./$FINAL"
+          echo "dummy-smoke-token-123" > ./smoke-token.txt
           ls "$OUT/bin" || true
-          "$OUT/bin/moss-editor-server" --host 127.0.0.1 --port 18765 --connection-token-file "$TOK" --accept-server-license-terms > "$RUNNER_TEMP/server.log" 2>&1 &
+          "$OUT/node$EXE" "$OUT/out/server-main.js" --host 127.0.0.1 --port 18765 --connection-token-file ./smoke-token.txt --accept-server-license-terms > ./server.log 2>&1 &
           PID=$!
           echo "server pid $PID"
           code=000
@@ -163,22 +194,22 @@ jobs:
             sleep 1
           done
           echo "version endpoint code: $code"
-          curl -s -L -c "$RUNNER_TEMP/jar" -b "$RUNNER_TEMP/jar" -o "$RUNNER_TEMP/page.html" -w 'page http code: %{http_code}\n' "http://127.0.0.1:18765/?tkn=dummy-smoke-token-123"
+          curl -s -L -c ./jar -b ./jar -o ./page.html -w 'page http code: %{http_code}\n' "http://127.0.0.1:18765/?tkn=dummy-smoke-token-123"
           echo "server alive: $(if kill -0 "$PID" 2>/dev/null; then echo true; else echo false; fi)"
           echo "--- server log (first 40 lines)"
-          head -n 40 "$RUNNER_TEMP/server.log" | cut -c1-300
+          head -n 40 ./server.log | cut -c1-300
           echo "---"
           kill "$PID" 2>/dev/null || true
           wait "$PID" 2>/dev/null || true
-          P="$RUNNER_TEMP/page.html"
+          P=./page.html
           PJ="$OUT/product.json"
-          SM="$RUNNER_TEMP/smoke.txt"; : > "$SM"
+          SM=./smoke.txt; : > "$SM"
           b() { if "$@" >/dev/null 2>&1; then echo true; else echo false; fi; }
           line() { echo "$1: $2" | tee -a "$SM"; }
           line "serves the workbench" "$(if [ "$code" = 200 ] && grep -q 'vscode-workbench-web-configuration' "$P" 2>/dev/null; then echo true; else echo false; fi)"
           line "the page names MOSS Editor" "$(b grep -q 'MOSS Editor' "$P")"
           line "product.json has no Code - OSS / Visual Studio Code / Copilot" "$(if grep -qiE 'Code - OSS|Visual Studio Code|Copilot' "$PJ"; then echo false; else echo true; fi)"
-          line "extensionsGallery is Open VSX" "$(b node -e "const p=require('$PJ').extensionsGallery;process.exit(p&&p.serviceUrl.startsWith('https://open-vsx.org/')?0:1)")"
+          line "extensionsGallery is Open VSX" "$(b node -e "const p=JSON.parse(require('fs').readFileSync('$PJ','utf8')).extensionsGallery;process.exit(p&&p.serviceUrl.startsWith('https://open-vsx.org/')?0:1)")"
           node -e "
             const fs=require('fs');
             let ok=false,val='(none)';
@@ -187,12 +218,12 @@ jobs:
             if(m){const j=JSON.parse(m[1].replace(/&quot;/g,'\"').replace(/&#39;/g,\"'\").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&'));
               val=(j.productConfiguration||{}).webviewContentExternalBaseUrlTemplate||'(unset)';
               ok=!!(j.productConfiguration||{}).webviewContentExternalBaseUrlTemplate && !/vscode-cdn|microsoft|visualstudio/i.test(val);}}catch(e){}
-            const pj=require('$PJ'); const prod=pj.webviewContentExternalBaseUrlTemplate;
+            const prod=JSON.parse(fs.readFileSync('$PJ','utf8')).webviewContentExternalBaseUrlTemplate;
             console.log('webview base is not a Microsoft CDN: '+(ok&&!(prod&&/vscode-cdn|microsoft/i.test(prod))));
             console.log('webview base value: '+val);
           " | tee -a "$SM"
           line "the archive holds LICENSE.txt and ThirdPartyNotices.txt" "$(if [ -s "$OUT/LICENSE.txt" ] && [ -s "$OUT/ThirdPartyNotices.txt" ] && [ -s "$OUT/LICENSE-MOSS-EDITOR.txt" ]; then echo true; else echo false; fi)"
-          line "the Copilot SDK is left out" "$(if find "$OUT" -maxdepth 4 -path '*node_modules/@microsoft/copilot-sdk*' | grep -q .; then echo false; else echo true; fi)"
+          line "the Copilot SDK is left out (only the stub remains)" "$(if find "$OUT/node_modules/@microsoft" -maxdepth 1 -name 'copilot-sdk-*' | grep -q . || [ -e "$OUT/node_modules/@microsoft/copilot-sdk/copilot-sdk" ]; then echo false; else echo true; fi)"
           line "nls.metadata.json is left out" "$(if [ -e "$OUT/out/nls.metadata.json" ]; then echo false; else echo true; fi)"
           line "the colorize test extensions are left out" "$(if ls "$OUT/extensions" | grep -q colorize; then echo false; else echo true; fi)"
           echo "STEP-SECONDS smoke $(( $(date +%s) - S ))" | tee -a "$RUNNER_TEMP/timings.txt"
@@ -203,32 +234,17 @@ jobs:
         if: always()
         run: |
           set -u
-          OUT="$GITHUB_WORKSPACE/moss-editor-server-linux-x64-web"
-          A="$RUNNER_TEMP/moss-editor-server-linux-x64-web.tar.gz"
+          echo "platform ${{ matrix.id }} on ${{ matrix.runner }}"
           echo "node $(node --version)  npm $(npm --version)  pnpm $(pnpm --version)"
           cat "$RUNNER_TEMP/timings.txt"
-          B=$(stat -c%s "$A")
-          echo "archive bytes: $B"
-          echo "archive MB: $(awk -v b=$B 'BEGIN{printf "%.1f", b/1048576}')"
-          U=$(du -sb "$OUT" | cut -f1)
-          echo "unpacked bytes: $U"
-          echo "unpacked MB: $(awk -v b=$U 'BEGIN{printf "%.1f", b/1048576}')"
-          echo "file count: $(find "$OUT" -type f | wc -l)"
-          echo "sha256: $(sha256sum "$A" | cut -d' ' -f1)"
-          N=$(stat -c%s "$OUT/node")
-          echo "bundled node bytes: $N ($(awk -v b=$N 'BEGIN{printf "%.1f", b/1048576}') MB)"
-          df -h / | tail -1
-          echo "--- 15 largest folders (du -sh, depth 3)"
-          du -h --max-depth=3 "$OUT" | sort -rh | sed -n 2,16p
-          echo "--- bundled node: $(du -sh "$OUT/node" | cut -f1)"
+          node moss-editor/scripts/measure.mjs "$FINAL" "$ARCH_FILE" "$EXE"
 
-      - name: Trademark and endpoint scan (does not fail the build)
-        if: always()
+      - name: Trademark and endpoint scan (Linux x64 only; does not fail the build)
+        if: always() && matrix.id == 'linux-x64'
         continue-on-error: true
         run: |
           set -u
-          OUT="$GITHUB_WORKSPACE/moss-editor-server-linux-x64-web"
-          cd "$OUT"
+          cd "$FINAL"
           for pat in 'Visual Studio Code' 'VS Code' 'Code - OSS' 'vscode.dev' 'marketplace.visualstudio.com' 'vscode-cdn.net' 'Copilot'; do
             grep -rIoF --exclude='*.map' -e "$pat" . 2>/dev/null | cut -d: -f1 | sort | uniq -c | sort -rn > "$RUNNER_TEMP/scan.txt" || true
             total=$(awk '{s+=$1} END{print s+0}' "$RUNNER_TEMP/scan.txt")

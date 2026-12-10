@@ -17,7 +17,7 @@ Extensions come from [Open VSX](https://open-vsx.org). Telemetry is off, and the
   - `0001`: webviews are served by the server itself (same origin) instead of a Microsoft CDN, and the CDN is dropped from the page's `frame-src`.
   - `0002`: the page title and the home-screen app name read "MOSS Editor".
   - `0003`: the build leaves out the built-in Copilot extension.
-  - `0004`: the output leaves out the Copilot agent-host SDK (`@microsoft/copilot-sdk*`), `out/nls.metadata.json` (nothing reads it at run time; the server reads `nls.keys.json` and `nls.messages.json`) and the two colorize test extensions.
+  - `0004`: the output leaves out the Copilot agent-host SDK (`@microsoft/copilot-sdk*`; the server bundle imports four names from it at start-up, so `stubs/copilot-sdk` is copied in as a stand-in that throws when used), `out/nls.metadata.json` (nothing reads it at run time; the server reads `nls.keys.json` and `nls.messages.json`) and the two colorize test extensions.
 - `.github/workflows/build.yml`: builds Linux x64 on a runner, smoke-tests the server and prints sizes and times. Nothing is uploaded.
 
 ## Notes for the panel embed (not built yet)

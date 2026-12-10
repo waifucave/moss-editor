@@ -1,0 +1,10 @@
+{
+  "name": "@microsoft/copilot-sdk",
+  "version": "0.0.0-moss-editor-stub",
+  "description": "Stand-in for the Copilot agent SDK, which MOSS Editor does not ship. The server bundle imports these names when it starts; using them throws.",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./extension": "./extension.js"
+  }
+}
