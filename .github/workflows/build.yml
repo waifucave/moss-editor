@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: ['lane/a1-patch-set']
+    branches: ['lane/**']
   workflow_dispatch:
 
 permissions:

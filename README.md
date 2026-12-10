@@ -30,7 +30,7 @@ The server sends no `X-Frame-Options` and no `frame-ancestors` directive, so the
 - Webviews are served from the server's own origin, so every webview shares one origin with the workbench and a webview's scripts share the workbench's origin. MOSS opens the server on 127.0.0.1 for the person's own use.
 - Behind a TLS proxy the proxy must send `X-Forwarded-Proto: https` (and the usual `X-Forwarded-Host`), or the webview base is built with `http`.
 
-## Strings still to patch
+## Rebranded strings
 
 `scripts/apply-strings.mjs` rewrites "Visual Studio Code" and "VS Code" to "MOSS Editor" on every `localize()` line of `src/vs/{workbench,platform,code,server}` (tests, sessions, agentHost and copilot skipped), and in three files that do not use `localize()`: the system-extension notice (`extensionsWorkbenchService.ts`), the Interactive Playground and `callback.html`. `scripts/rebrand-output.mjs` does the same on the built-in extensions' `package.nls.json` after the build. Not rebranded: extension READMEs, comments, ids, URLs and multi-line `localize()` calls. The build prints a per-pattern scan of the output (see the last workflow step) that scopes the rest.
 
