@@ -1,0 +1,25 @@
+diff --git a/src/vs/server/node/webClientServer.ts b/src/vs/server/node/webClientServer.ts
+index d7e01303..6485c3f1 100644
+--- a/src/vs/server/node/webClientServer.ts
++++ b/src/vs/server/node/webClientServer.ts
+@@ -149,7 +149,7 @@ export function createWorkbenchContentSecurityPolicy(scriptNonce: string, nlsBas
+ 		'media-src \'self\';',
+ 		`script-src 'self' 'unsafe-eval' ${nlsBaseUrl ?? ''} blob: 'nonce-${scriptNonce}' '${webWorkerExtensionHostIframeScriptSHA}' 'sha256-/r7rqQ+yrxt57sxLuQ6AMYcy/lUpvAIzHjIJt/OeLWU=' ${useTestResolver ? '' : `http://${remoteAuthority}`};`,  // the sha is the same as in src/vs/workbench/services/extensions/worker/webWorkerExtensionHostIframe.html
+ 		'child-src \'self\';',
+-		`frame-src 'self' https://*.vscode-cdn.net data:;`,
++		`frame-src 'self' data:;`,
+ 		'worker-src \'self\' data: blob:;',
+ 		'style-src \'self\' \'unsafe-inline\';',
+ 		'connect-src \'self\' ws: wss: https:;',
+@@ -416,8 +416,11 @@ export class WebClientServer {
+ 			scopes: [['user:email'], ['repo']]
+ 		} : undefined;
+ 
++		// Webviews are served by this server (same origin), not by a CDN.
++		const webviewScheme = (this._getFirstHeader(req, 'x-forwarded-proto') === 'https' || (req.socket as { encrypted?: boolean }).encrypted) ? 'https' : 'http';
+ 		const productConfiguration: Partial<Mutable<IProductConfiguration>> = {
+ 			embedderIdentifier: 'server-distro',
++			webviewContentExternalBaseUrlTemplate: `${webviewScheme}://${remoteAuthority}${staticRoute}/out/vs/workbench/contrib/webview/browser/pre/`,
+ 			voiceWsUrl: this._productService.voiceWsUrl,
+ 			extensionsGallery: this._webExtensionResourceUrlTemplate && this._productService.extensionsGallery ? {
+ 				...this._productService.extensionsGallery,

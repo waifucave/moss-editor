@@ -1,0 +1,12 @@
+diff --git a/build/gulpfile.reh.ts b/build/gulpfile.reh.ts
+index c86888f8..e6d5923b 100644
+--- a/build/gulpfile.reh.ts
++++ b/build/gulpfile.reh.ts
+@@ -551,7 +551,6 @@ function patchWin32DependenciesTask(destinationFolderName: string) {
+ 				compileApiProposalNamesTask,
+ 				cleanExtensionsBuildTask,
+ 				compileNonNativeExtensionsBuildTask,
+-				compileCopilotExtensionBuildTask,
+ 				compileExtensionMediaBuildTask,
+ 				writeISODate('out-build'),
+ 				minified ? esbuildBundleMinTask : esbuildBundleTask,
