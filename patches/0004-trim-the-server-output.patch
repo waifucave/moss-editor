@@ -1,5 +1,5 @@
 diff --git a/build/gulpfile.reh.ts b/build/gulpfile.reh.ts
-index e6d5923b..b3cd8d0a 100644
+index e6d5923b..f1456d30 100644
 --- a/build/gulpfile.reh.ts
 +++ b/build/gulpfile.reh.ts
 @@ -258,7 +258,7 @@ function packageTask(type: string, platform: string, arch: string, sourceFolderN
@@ -7,7 +7,7 @@ index e6d5923b..b3cd8d0a 100644
  			.pipe(rename(function (path) { path.dirname = path.dirname!.replace(new RegExp('^' + sourceFolderName), 'out'); }))
  			.pipe(util.setExecutableBit(['**/*.sh']))
 -			.pipe(filter(['**', '!**/*.{js,css}.map']));
-+			.pipe(filter(['**', '!**/*.{js,css}.map', '!out/nls.metadata.json']));
++			.pipe(filter(['**', '!**/*.{js,css}.map', '!out/nls.metadata.json', '!out/vs/sessions/**', '!out/vs/platform/agentHost/**']));
  
  		const workspaceExtensionPoints = ['debuggers', 'jsonValidation'];
  		const isUIExtension = (manifest: { extensionKind?: string | string[]; main?: string; contributes?: Record<string, unknown> }) => {

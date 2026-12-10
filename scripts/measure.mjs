@@ -31,6 +31,6 @@ await new Promise((res, rej) => createReadStream(archive).on('data', c => h.upda
 console.log(`sha256: ${h.digest('hex')}`);
 const nb = lstatSync(join(dir, 'node' + exe)).size;
 console.log(`bundled node bytes: ${nb} (${mb(nb)} MB)`);
-console.log('--- 15 largest folders (apparent size, depth 3)');
-[...folders.entries()].filter(([k]) => k !== '.').sort((a, b) => b[1] - a[1]).slice(0, 15)
+console.log('--- 25 largest folders (apparent size, depth 3)');
+[...folders.entries()].filter(([k]) => k !== '.').sort((a, b) => b[1] - a[1]).slice(0, 25)
   .forEach(([k, v]) => console.log(`${mb(v).padStart(8)} MB  ${k}`));

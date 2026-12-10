@@ -236,6 +236,9 @@ jobs:
           line "the archive holds LICENSE.txt and ThirdPartyNotices.txt" "$(if [ -s "$OUT/LICENSE.txt" ] && [ -s "$OUT/ThirdPartyNotices.txt" ] && [ -s "$OUT/LICENSE-MOSS-EDITOR.txt" ]; then echo true; else echo false; fi)"
           line "the Copilot SDK is left out (only the stub remains)" "$(if find "$OUT/node_modules/@microsoft" -maxdepth 1 -name 'copilot-sdk-*' | grep -q . || [ -e "$OUT/node_modules/@microsoft/copilot-sdk/copilot-sdk" ]; then echo false; else echo true; fi)"
           line "nls.metadata.json is left out" "$(if [ -e "$OUT/out/nls.metadata.json" ]; then echo false; else echo true; fi)"
+          line "the agent host (out/vs/platform/agentHost) is left out" "$(if [ -e "$OUT/out/vs/platform/agentHost" ]; then echo false; else echo true; fi)"
+          line "the agent sessions media (out/vs/sessions) is left out" "$(if [ -e "$OUT/out/vs/sessions" ]; then echo false; else echo true; fi)"
+          line "mermaid-markdown-features is kept" "$(if [ -d "$OUT/extensions/mermaid-markdown-features" ]; then echo true; else echo false; fi)"
           line "the colorize test extensions are left out" "$(if ls "$OUT/extensions" | grep -q colorize; then echo false; else echo true; fi)"
           echo "STEP-SECONDS smoke $(( $(date +%s) - S ))" | tee -a "$RUNNER_TEMP/timings.txt"
           # fail the step when any line above is false (the report steps still run: they use always())
