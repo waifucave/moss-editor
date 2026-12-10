@@ -39,6 +39,14 @@ jobs:
           git config --global core.longpaths true
           git config --global core.autocrlf false
 
+      - name: signtool on PATH (the build strips the Authenticode signature of node.exe)
+        if: matrix.platform == 'win32'
+        run: |
+          sd=$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/"*/x64 | sort -V | tail -1)
+          echo "signtool folder: $sd"
+          ls "$sd/signtool.exe"
+          cygpath -w "$sd" >> "$GITHUB_PATH"
+
       - name: Check out this repo
         uses: actions/checkout@v4
         with:
