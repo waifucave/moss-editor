@@ -1,0 +1,14 @@
+diff --git a/src/vs/server/node/serverServices.ts b/src/vs/server/node/serverServices.ts
+index 2b71caa5..15e4239b 100644
+--- a/src/vs/server/node/serverServices.ts
++++ b/src/vs/server/node/serverServices.ts
+@@ -330,6 +330,9 @@ export async function setupServerServices(connectionToken: ServerConnectionToken
+ 		}
+ 	} else {
+ 		try {
++			// MOSS Editor does not ship the agent host: refuse the channel once instead of forking a missing entry point on every client request.
++			throw new Error('The agent host is not part of MOSS Editor.');
++			// eslint-disable-next-line no-unreachable
+ 			const registryUserDataPath = getUserDataPath({ _: [] }, productService.nameShort);
+ 			const host = '127.0.0.1';
+ 			const connectionToken = generateUuid();

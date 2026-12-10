@@ -93,7 +93,7 @@ jobs:
           set -euo pipefail
           S=$(date +%s)
           mkdir -p "$RUNNER_TEMP/resvg"
-          (cd "$RUNNER_TEMP/resvg" && npm init -y >/dev/null && npm install @resvg/resvg-js)
+          (cd "$RUNNER_TEMP/resvg" && npm init -y >/dev/null && npm install --ignore-scripts --save-exact @resvg/resvg-js@2.6.2)
           node moss-editor/scripts/apply-product.mjs vscode
           RESVG_DIR="$RUNNER_TEMP/resvg" node moss-editor/scripts/apply-branding.mjs vscode
           cd vscode
@@ -236,6 +236,11 @@ jobs:
           line "the archive holds LICENSE.txt and ThirdPartyNotices.txt" "$(if [ -s "$OUT/LICENSE.txt" ] && [ -s "$OUT/ThirdPartyNotices.txt" ] && [ -s "$OUT/LICENSE-MOSS-EDITOR.txt" ]; then echo true; else echo false; fi)"
           line "the Copilot SDK is left out (only the stub remains)" "$(if find "$OUT/node_modules/@microsoft" -maxdepth 1 -name 'copilot-sdk-*' | grep -q . || [ -e "$OUT/node_modules/@microsoft/copilot-sdk/copilot-sdk" ]; then echo false; else echo true; fi)"
           line "nls.metadata.json is left out" "$(if [ -e "$OUT/out/nls.metadata.json" ]; then echo false; else echo true; fi)"
+          if [ "$PLATFORM" = "win32" ]; then LAUNCH="$OUT/bin/moss-editor-server.cmd"; else LAUNCH="$OUT/bin/moss-editor-server"; fi
+          LVER=$("$LAUNCH" --version 2>&1); LRC=$?
+          echo "launcher --version exit $LRC, output:"; echo "$LVER" | head -5
+          line "the launcher runs" "$(if [ "$LRC" = 0 ] && echo "$LVER" | head -1 | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+'; then echo true; else echo false; fi)"
+          line "the agent host channel is unavailable (no lazy host registered, nothing forked)" "$(if grep -q "Registered lazy IPC channel" ./server.log; then echo false; elif grep -q "agentHostProxy" ./server.log; then echo true; else echo false; fi)"
           line "the agent host (out/vs/platform/agentHost) is left out" "$(if [ -e "$OUT/out/vs/platform/agentHost" ]; then echo false; else echo true; fi)"
           line "the agent sessions media (out/vs/sessions) is left out" "$(if [ -e "$OUT/out/vs/sessions" ]; then echo false; else echo true; fi)"
           line "mermaid-markdown-features is kept" "$(if [ -d "$OUT/extensions/mermaid-markdown-features" ]; then echo true; else echo false; fi)"
