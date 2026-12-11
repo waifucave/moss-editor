@@ -1,15 +1,16 @@
 // Loads the workbench inside a cross-site frame with headless Chromium and prints "loaded: true|false".
-// Usage: node scripts/framed-check.mjs <folder where playwright is installed> <server port> <token> [parent port]
+// Usage: node scripts/framed-check.mjs <folder where playwright is installed> <server port> <token> <folder to open> <probe file name in it> [parent port]
+// Prints: hosts seen, offsite hosts, the cookie check, whether the Explorer lists the probe file, and "loaded: true|false".
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import http from 'node:http';
 
-const [pwDir, port, token, parentPort = '18900'] = process.argv.slice(2);
+const [pwDir, port, token, openFolder, probe, parentPort = '18900'] = process.argv.slice(2);
 const { chromium } = createRequire(join(pwDir, 'x.js'))('playwright');
 // The parent page is on "localhost", the server on 127.0.0.1: two different sites.
 const parent = http.createServer((q, r) => {
   r.setHeader('content-type', 'text/html');
-  r.end(`<!doctype html><iframe id="f" src="http://127.0.0.1:${port}/?tkn=${token}" style="width:1200px;height:800px;border:0"></iframe>`);
+  r.end(`<!doctype html><iframe id="f" src="http://127.0.0.1:${port}/?tkn=${token}&folder=${encodeURIComponent(openFolder)}" style="width:1200px;height:800px;border:0"></iframe>`);
 }).listen(Number(parentPort), '127.0.0.1');
 const browser = await chromium.launch();
 let loaded = false;
@@ -40,12 +41,36 @@ try {
   console.log(`control top-level loaded: ${topLoaded}`);
   await top.close();
   const ctx = await browser.newContext();
+  const hosts = new Set();
+  ctx.on('request', r => { try { const u = new URL(r.url()); if (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'ws:' || u.protocol === 'wss:') hosts.add(u.hostname || '(empty)'); else if (!['data:', 'blob:', 'about:'].includes(u.protocol)) hosts.add(`(${u.protocol})`); } catch { hosts.add('(unparsable)'); } });
   const page = await ctx.newPage();
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') note(`console ${m.type()}: ${m.text()}`); });
   page.on('requestfailed', r => note(`requestfailed: ${r.url()} ${r.failure()?.errorText}`));
   page.on('response', r => { if (r.status() >= 300 && r.url().includes(`127.0.0.1:${port}`)) note(`response ${r.status()}: ${r.url().replace(token, '<token>')}`); });
   await page.goto(`http://localhost:${parentPort}/`);
   loaded = await waitLoaded(page, 70000);
+  let cookieOk = false, explorerOk = false;
+  if (loaded) {
+    // Explorer: the remote connection is up when the folder's file is listed.
+    const t = Date.now() + 60000;
+    while (Date.now() < t && !explorerOk) {
+      for (const f of page.frames()) {
+        if (!f.url().includes(`127.0.0.1:${port}`)) continue;
+        try { explorerOk = (await f.getByText(probe, { exact: false }).count()) > 0; } catch { /* navigating */ }
+      }
+      if (!explorerOk) await new Promise(r => setTimeout(r, 1000));
+    }
+    // ~10 s of further requests after the workbench is up
+    await new Promise(r => setTimeout(r, 10000));
+  }
+  const tc = (await ctx.cookies()).find(c => c.name === 'vscode-tkn');
+  cookieOk = !!tc && tc.sameSite === 'None' && tc.secure === true;
+  const allowed = h => h === '127.0.0.1' || h === 'localhost' || h === 'open-vsx.org' || h.endsWith('.open-vsx.org');
+  const off = [...hosts].filter(h => !allowed(h));
+  console.log(`hosts seen: ${[...hosts].sort().join(', ')}`);
+  console.log(`offsite hosts: ${off.length ? off.join(', ') : 'none'}`);
+  console.log(`cookie ok: ${cookieOk}`);
+  console.log(`explorer lists the file: ${explorerOk}`);
   for (const f of page.frames()) note(`frame: ${f.url().replace(token, '<token>')}`);
   note(`cookies: ${(await ctx.cookies()).map(c => `${c.name} sameSite=${c.sameSite} secure=${c.secure}`).join(', ') || '(none)'}`);
 } finally {

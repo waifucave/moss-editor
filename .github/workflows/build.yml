@@ -331,9 +331,14 @@ jobs:
           line "framed: the token cookie is SameSite=None; Secure" "$(if grep -i '^set-cookie' ./hdr-framed.txt | grep -qi 'samesite=none' && grep -i '^set-cookie' ./hdr-framed.txt | grep -qi 'secure' && grep -i '^set-cookie' ./hdr-framed2.txt | grep -qi 'samesite=none' && grep -i '^set-cookie' ./hdr-framed2.txt | grep -qi 'secure'; then echo true; else echo false; fi)"
           line "framed: the page sets the colour-scheme default" "$(if grep -q 'autoDetectColorScheme' ./page-framed.html; then echo true; else echo false; fi)"
           if [ "${{ matrix.id }}" = "linux-x64" ]; then
-            FR=$(node moss-editor/scripts/framed-check.mjs "$RUNNER_TEMP/pw" 18766 dummy-smoke-token-123 2>&1 | tail -60)
+            PROJ="$RUNNER_TEMP/moss-probe-folder"; mkdir -p "$PROJ"; echo probe > "$PROJ/moss-framed-probe.txt"
+            FR=$(node moss-editor/scripts/framed-check.mjs "$RUNNER_TEMP/pw" 18766 dummy-smoke-token-123 "$PROJ" moss-framed-probe.txt 2>&1 | tail -70)
             echo "framed check output:"; echo "$FR"
             line "framed: the workbench loads in a cross-site frame" "$(if echo "$FR" | grep -q '^loaded: true'; then echo true; else echo false; fi)"
+            echo "$FR" | grep -E '^(hosts seen|offsite hosts)'
+            line "framed: no request leaves the machine (only 127.0.0.1, localhost, open-vsx.org)" "$(if echo "$FR" | grep -q '^offsite hosts: none$'; then echo true; else echo false; fi)"
+            line "framed: the browser holds vscode-tkn with SameSite=None and Secure" "$(if echo "$FR" | grep -q '^cookie ok: true$'; then echo true; else echo false; fi)"
+            line "framed: the Explorer lists a file of the opened folder (the remote connection is up)" "$(if echo "$FR" | grep -q '^explorer lists the file: true$'; then echo true; else echo false; fi)"
           fi
           kill "$FPID" 2>/dev/null || true
           wait "$FPID" 2>/dev/null || true
