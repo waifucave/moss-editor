@@ -15,7 +15,7 @@ const parent = http.createServer((q, r) => {
 const browser = await chromium.launch();
 let loaded = false;
 const diag = [];
-const note = t => { if (diag.length < 80) diag.push(t.slice(0, 220)); };
+const note = t => { if (diag.length < 120) diag.push(t.slice(0, 220)); };
 async function waitLoaded(page, ms) {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
@@ -45,6 +45,7 @@ try {
   ctx.on('request', r => { try { const u = new URL(r.url()); if (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'ws:' || u.protocol === 'wss:') hosts.add(u.hostname || '(empty)'); else if (!['data:', 'blob:', 'about:'].includes(u.protocol)) hosts.add(`(${u.protocol})`); } catch { hosts.add('(unparsable)'); } });
   const page = await ctx.newPage();
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') note(`console ${m.type()}: ${m.text()}`); });
+  page.on('websocket', ws => { note(`websocket open: ${ws.url().replace(token, '<token>')}`); ws.on('close', () => note(`websocket closed: ${ws.url().replace(token, '<token>')}`)); ws.on('socketerror', e => note(`websocket error: ${e}`)); });
   page.on('requestfailed', r => note(`requestfailed: ${r.url()} ${r.failure()?.errorText}`));
   page.on('response', r => { if (r.status() >= 300 && r.url().includes(`127.0.0.1:${port}`)) note(`response ${r.status()}: ${r.url().replace(token, '<token>')}`); });
   await page.goto(`http://localhost:${parentPort}/`);
@@ -52,13 +53,20 @@ try {
   let cookieOk = false, explorerOk = false;
   if (loaded) {
     // Explorer: the remote connection is up when the folder's file is listed.
-    const t = Date.now() + 60000;
+    const t = Date.now() + 90000;
     while (Date.now() < t && !explorerOk) {
       for (const f of page.frames()) {
         if (!f.url().includes(`127.0.0.1:${port}`)) continue;
         try { explorerOk = (await f.getByText(probe, { exact: false }).count()) > 0; } catch { /* navigating */ }
       }
       if (!explorerOk) await new Promise(r => setTimeout(r, 1000));
+    }
+    for (const f of page.frames()) {
+      if (!f.url().includes(`127.0.0.1:${port}`) || f.url().includes('webWorkerExtensionHost')) continue;
+      try {
+        note(`framed body text: ${(await f.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ').slice(0, 400)}`);
+        note(`explorer rows: ${await f.locator('.explorer-folders-view .monaco-list-row').count()}; dialogs: ${await f.locator('.monaco-dialog-box').count()}; sidebar visible: ${await f.locator('.part.sidebar').count()}`);
+      } catch (e) { note(`framed body text failed: ${e}`); }
     }
     // ~10 s of further requests after the workbench is up
     await new Promise(r => setTimeout(r, 10000));
