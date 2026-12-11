@@ -14,7 +14,7 @@ const parent = http.createServer((q, r) => {
 const browser = await chromium.launch();
 let loaded = false;
 const diag = [];
-const note = t => { if (diag.length < 40) diag.push(t.slice(0, 220)); };
+const note = t => { if (diag.length < 80) diag.push(t.slice(0, 220)); };
 async function waitLoaded(page, ms) {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
@@ -30,8 +30,13 @@ async function waitLoaded(page, ms) {
 try {
   // control: the same URL at top level
   const top = await (await browser.newContext()).newPage();
+  top.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') note(`top console ${m.type()}: ${m.text()}`); });
+  top.on('pageerror', e => note(`top pageerror: ${e.message}`));
+  top.on('requestfailed', r => note(`top requestfailed: ${r.url().replace(token, '<token>')} ${r.failure()?.errorText}`));
+  top.on('response', r => { if (r.status() >= 400) note(`top response ${r.status()}: ${r.url().replace(token, '<token>')}`); });
   await top.goto(`http://127.0.0.1:${port}/?tkn=${token}`);
-  const topLoaded = await waitLoaded(top, 40000);
+  const topLoaded = await waitLoaded(top, 60000);
+  note(`top body class: ${await top.evaluate(() => document.body.className).catch(() => '?')}; body children: ${await top.evaluate(() => document.body.children.length).catch(() => '?')}; text: ${(await top.evaluate(() => document.body.innerText).catch(() => '')).replace(/\s+/g, ' ').slice(0, 150)}`);
   console.log(`control top-level loaded: ${topLoaded}`);
   await top.close();
   const ctx = await browser.newContext();
