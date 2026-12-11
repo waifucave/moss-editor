@@ -64,7 +64,7 @@ Object.assign(p, {
     itemUrl: 'https://open-vsx.org/vscode/item',
     extensionUrlTemplate: 'https://open-vsx.org/vscode/gallery/{publisher}/{name}/latest',
     resourceUrlTemplate: 'https://open-vsx.org/vscode/unpkg/{publisher}/{name}/{version}/{path}',
-    controlUrl: '', // VSCodium points this at raw.githubusercontent.com (the Open VSX extension blocklist); left empty so the server makes no request but to open-vsx.org
+    controlUrl: 'https://raw.githubusercontent.com/EclipseFdn/publish-extensions/refs/heads/master/extension-control/extensions.json', // Open VSX's list of blocked (known-malicious) extensions
     nlsBaseUrl: '',
   },
   linkProtectionTrustedDomains: ['https://open-vsx.org'],

@@ -43,10 +43,13 @@ try {
   await top.close();
   const ctx = await browser.newContext();
   const hosts = new Set();
-  ctx.on('request', r => { try { const u = new URL(r.url()); if (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'ws:' || u.protocol === 'wss:') hosts.add(u.hostname || '(empty)'); else if (!['data:', 'blob:', 'about:'].includes(u.protocol)) hosts.add(`(${u.protocol})`); } catch { hosts.add('(unparsable)'); } });
+  const BLOCKLIST = 'https://raw.githubusercontent.com/EclipseFdn/publish-extensions/refs/heads/master/extension-control/extensions.json';
+  const rawUrls = new Set();
+  const addHost = raw => { try { const u = new URL(raw); if (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'ws:' || u.protocol === 'wss:') { hosts.add(u.hostname || '(empty)'); if (u.hostname === 'raw.githubusercontent.com') rawUrls.add(u.origin + u.pathname); } else if (!['data:', 'blob:', 'about:'].includes(u.protocol)) hosts.add(`(${u.protocol})`); } catch { hosts.add('(unparsable)'); } };
+  ctx.on('request', r => addHost(r.url()));
   const page = await ctx.newPage();
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') note(`console ${m.type()}: ${m.text()}`); });
-  page.on('websocket', ws => { note(`websocket open: ${ws.url().replace(token, '<token>')}`); ws.on('close', () => note(`websocket closed: ${ws.url().replace(token, '<token>')}`)); ws.on('socketerror', e => note(`websocket error: ${e}`)); });
+  page.on('websocket', ws => { addHost(ws.url()); note(`websocket open: ${ws.url().replace(token, '<token>')}`); ws.on('close', () => note(`websocket closed: ${ws.url().replace(token, '<token>')}`)); ws.on('socketerror', e => note(`websocket error: ${e}`)); });
   page.on('requestfailed', r => note(`requestfailed: ${r.url()} ${r.failure()?.errorText}`));
   page.on('response', r => { if (r.status() >= 300 && r.url().includes(`127.0.0.1:${port}`)) note(`response ${r.status()}: ${r.url().replace(token, '<token>')}`); });
   await page.goto(`http://localhost:${parentPort}/`);
@@ -74,9 +77,10 @@ try {
   }
   const tc = (await ctx.cookies()).find(c => c.name === 'vscode-tkn');
   cookieOk = !!tc && tc.sameSite === 'None' && tc.secure === true;
-  const allowed = h => h === '127.0.0.1' || h === 'localhost' || h === 'open-vsx.org' || h.endsWith('.open-vsx.org');
+  // raw.githubusercontent.com is accepted only for the one Open VSX blocklist URL; any other URL there counts as off-machine.
+  const allowed = h => h === '127.0.0.1' || h === 'localhost' || h === 'open-vsx.org' || h.endsWith('.open-vsx.org') || (h === 'raw.githubusercontent.com' && [...rawUrls].every(u => u === BLOCKLIST));
   const off = [...hosts].filter(h => !allowed(h));
-  summary.push(`hosts seen: ${[...hosts].sort().join(', ')}`, `offsite hosts: ${off.length ? off.join(', ') : 'none'}`, `cookie ok: ${cookieOk}`, `explorer lists the file: ${explorerOk}`);
+  summary.push(`hosts seen: ${[...hosts].sort().join(', ')}`, `raw.githubusercontent.com urls: ${[...rawUrls].join(', ') || 'none'}`, `offsite hosts: ${off.length ? off.join(', ') : 'none'}`, `cookie ok: ${cookieOk}`, `explorer lists the file: ${explorerOk}`);
   for (const f of page.frames()) note(`frame: ${f.url().replace(token, '<token>')}`);
   note(`cookies: ${(await ctx.cookies()).map(c => `${c.name} sameSite=${c.sameSite} secure=${c.secure}`).join(', ') || '(none)'}`);
 } finally {

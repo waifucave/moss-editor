@@ -24,6 +24,10 @@ Extensions come from [Open VSX](https://open-vsx.org). Telemetry is off, and the
 - `.github/workflows/build.yml`: builds the five platforms (Linux x64 and arm64, macOS arm64 and x64, Windows x64) on their own runners, smoke-tests the server, prints sizes and times, and prints each archive's name, bytes and SHA-256. A run on a lane branch, or by hand without `release`, publishes nothing.
 - `release.json`, `CHANGELOG.md`, `release/notes.md`, `scripts/release-*.mjs`, `test/`: the release path (below).
 
+## Network
+
+MOSS Editor fetches the Open VSX gallery and Open VSX's list of blocked extensions (raw.githubusercontent.com).
+
 ## Notes for the panel embed (not built yet)
 
 The server sends no `X-Frame-Options` and no `frame-ancestors` directive, so the workbench can be framed as it stands. The page's own Content-Security-Policy is `frame-src 'self' data:` (for the webviews, which are same-origin) and the connection token is carried by a cookie (`SameSite=Lax`), so a framing page on another origin will need the token passed in the URL (`?tkn=`) on the first load and a `SameSite=None; Secure` cookie, or the panel and the server served from one site. Use `--connection-token-file` for the token.
