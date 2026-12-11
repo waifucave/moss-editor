@@ -58,7 +58,7 @@ try {
     while (Date.now() < t && !explorerOk) {
       for (const f of page.frames()) {
         if (!f.url().includes(`127.0.0.1:${port}`)) continue;
-        try { explorerOk = (await f.getByText(probe, { exact: false }).count()) > 0; } catch { /* navigating */ }
+        try { explorerOk = (await f.evaluate(() => document.querySelector('.explorer-folders-view')?.innerText ?? '')).includes(probe); } catch { /* navigating */ }
       }
       if (!explorerOk) await new Promise(r => setTimeout(r, 1000));
     }
