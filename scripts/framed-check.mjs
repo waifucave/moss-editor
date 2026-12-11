@@ -15,6 +15,7 @@ const parent = http.createServer((q, r) => {
 const browser = await chromium.launch();
 let loaded = false;
 const diag = [];
+const summary = [];
 const note = t => { if (diag.length < 120) diag.push(t.slice(0, 220)); };
 async function waitLoaded(page, ms) {
   const deadline = Date.now() + ms;
@@ -75,10 +76,7 @@ try {
   cookieOk = !!tc && tc.sameSite === 'None' && tc.secure === true;
   const allowed = h => h === '127.0.0.1' || h === 'localhost' || h === 'open-vsx.org' || h.endsWith('.open-vsx.org');
   const off = [...hosts].filter(h => !allowed(h));
-  console.log(`hosts seen: ${[...hosts].sort().join(', ')}`);
-  console.log(`offsite hosts: ${off.length ? off.join(', ') : 'none'}`);
-  console.log(`cookie ok: ${cookieOk}`);
-  console.log(`explorer lists the file: ${explorerOk}`);
+  summary.push(`hosts seen: ${[...hosts].sort().join(', ')}`, `offsite hosts: ${off.length ? off.join(', ') : 'none'}`, `cookie ok: ${cookieOk}`, `explorer lists the file: ${explorerOk}`);
   for (const f of page.frames()) note(`frame: ${f.url().replace(token, '<token>')}`);
   note(`cookies: ${(await ctx.cookies()).map(c => `${c.name} sameSite=${c.sameSite} secure=${c.secure}`).join(', ') || '(none)'}`);
 } finally {
@@ -86,4 +84,5 @@ try {
   parent.close();
 }
 for (const d of diag) console.log('diag: ' + d);
+for (const l of summary) console.log(l);
 console.log(`loaded: ${loaded}`);
