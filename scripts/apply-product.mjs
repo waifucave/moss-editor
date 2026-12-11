@@ -14,7 +14,6 @@ const REPO = 'https://github.com/waifucave/moss-editor';
 // Keys removed. Reason per key:
 const drop = {
   agentsTelemetryAppName: 'Microsoft agents telemetry name; no telemetry here',
-  defaultChatAgent: 'GitHub Copilot wiring (endpoints, entitlement, commands); no Copilot in this product',
   trustedExtensionAuthAccess: 'lets Copilot Chat use GitHub / Microsoft sign-in silently; no Copilot',
   voiceWsUrl: 'Microsoft voice service endpoint',
   serverLicensePrompt: 'the licence prompt of the server start-up; MOSS Editor shows none',
@@ -70,6 +69,9 @@ Object.assign(p, {
   },
   linkProtectionTrustedDomains: ['https://open-vsx.org'],
   builtInExtensionsEnabledWithAutoUpdates: [], // upstream lists only GitHub.copilot-chat; the server needs the key to be a list, so it is empty
+  // Not removed, emptied: the workbench reads defaultChatAgent without a guard in many places (accounts, extension gallery, tools), so a missing key stops it at
+  // start-up. Every value is empty; the provider ids are placeholders that match nothing. The AI features are switched off in the page config (patch 0006).
+  defaultChatAgent: {"extensionId": "", "chatExtensionId": "", "chatExtensionOutputId": "", "chatExtensionOutputExtensionStateCommand": "", "documentationUrl": "", "termsStatementUrl": "", "privacyStatementUrl": "", "skusDocumentationUrl": "", "optimizeUsageDocumentationUrl": "", "publicCodeMatchesUrl": "", "managePlanUrl": "", "upgradePlanUrl": "", "signUpUrl": "", "provider": {"default": {"id": "none-default", "name": ""}, "enterprise": {"id": "none-enterprise", "name": ""}, "google": {"id": "none-google", "name": ""}, "apple": {"id": "none-apple", "name": ""}, "microsoft": {"id": "none-microsoft", "name": ""}}, "providerExtensionId": "", "providerUriSetting": "", "providerScopes": [[]], "entitlementUrl": "", "entitlementSignupLimitedUrl": "", "chatQuotaExceededContext": "", "completionsQuotaExceededContext": "", "walkthroughCommand": "", "completionsMenuCommand": "", "chatRefreshTokenCommand": "", "generateCommitMessageCommand": "", "resolveMergeConflictsCommand": "", "completionsAdvancedSetting": "", "completionsEnablementSetting": "", "nextEditSuggestionsSetting": "", "tokenEntitlementUrl": "", "mcpRegistryDataUrl": "", "mcpConnectorsUrl": "", "managedSettingsUrl": ""},
   // Telemetry off: no instrumentation key exists in this product, and the flag is explicit.
   enableTelemetry: false,
 });

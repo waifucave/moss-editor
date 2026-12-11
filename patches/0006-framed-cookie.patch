@@ -27,7 +27,7 @@ index 6485c3f1..0382154d 100644
  			folderUri: resolveWorkspaceURI(this._environmentService.args['default-folder']),
  			workspaceUri: resolveWorkspaceURI(this._environmentService.args['default-workspace']),
  			productConfiguration,
-+			configurationDefaults: MOSS_FRAMED ? { 'window.autoDetectColorScheme': true } : undefined,
++			configurationDefaults: MOSS_FRAMED ? { 'chat.disableAIFeatures': true, 'window.autoDetectColorScheme': true } : { 'chat.disableAIFeatures': true },
  			callbackRoute: callbackRoute
  		};
  
