@@ -331,8 +331,8 @@ jobs:
           line "framed: the token cookie is SameSite=None; Secure" "$(if grep -i '^set-cookie' ./hdr-framed.txt | grep -qi 'samesite=none' && grep -i '^set-cookie' ./hdr-framed.txt | grep -qi 'secure' && grep -i '^set-cookie' ./hdr-framed2.txt | grep -qi 'samesite=none' && grep -i '^set-cookie' ./hdr-framed2.txt | grep -qi 'secure'; then echo true; else echo false; fi)"
           line "framed: the page sets the colour-scheme default" "$(if grep -q 'autoDetectColorScheme' ./page-framed.html; then echo true; else echo false; fi)"
           if [ "${{ matrix.id }}" = "linux-x64" ]; then
-            FR=$(node moss-editor/scripts/framed-check.mjs "$RUNNER_TEMP/pw" 18766 dummy-smoke-token-123 2>&1 | tail -3)
-            echo "framed check output: $FR"
+            FR=$(node moss-editor/scripts/framed-check.mjs "$RUNNER_TEMP/pw" 18766 dummy-smoke-token-123 2>&1 | tail -60)
+            echo "framed check output:"; echo "$FR"
             line "framed: the workbench loads in a cross-site frame" "$(if echo "$FR" | grep -q '^loaded: true'; then echo true; else echo false; fi)"
           fi
           kill "$FPID" 2>/dev/null || true

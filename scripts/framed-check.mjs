@@ -13,20 +13,39 @@ const parent = http.createServer((q, r) => {
 }).listen(Number(parentPort), '127.0.0.1');
 const browser = await chromium.launch();
 let loaded = false;
-try {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto(`http://localhost:${parentPort}/`);
-  const deadline = Date.now() + 70000;
-  while (Date.now() < deadline && !loaded) {
+const diag = [];
+const note = t => { if (diag.length < 40) diag.push(t.slice(0, 220)); };
+async function waitLoaded(page, ms) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
     for (const f of page.frames()) {
       if (f.url().includes(`127.0.0.1:${port}`)) {
-        try { loaded = (await f.locator('.monaco-workbench').count()) > 0; } catch { /* navigating */ }
+        try { if ((await f.locator('.monaco-workbench').count()) > 0) return true; } catch { /* navigating */ }
       }
     }
-    if (!loaded) await new Promise(r => setTimeout(r, 1000));
+    await new Promise(r => setTimeout(r, 1000));
   }
+  return false;
+}
+try {
+  // control: the same URL at top level
+  const top = await (await browser.newContext()).newPage();
+  await top.goto(`http://127.0.0.1:${port}/?tkn=${token}`);
+  const topLoaded = await waitLoaded(top, 40000);
+  console.log(`control top-level loaded: ${topLoaded}`);
+  await top.close();
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') note(`console ${m.type()}: ${m.text()}`); });
+  page.on('requestfailed', r => note(`requestfailed: ${r.url()} ${r.failure()?.errorText}`));
+  page.on('response', r => { if (r.status() >= 300 && r.url().includes(`127.0.0.1:${port}`)) note(`response ${r.status()}: ${r.url().replace(token, '<token>')}`); });
+  await page.goto(`http://localhost:${parentPort}/`);
+  loaded = await waitLoaded(page, 70000);
+  for (const f of page.frames()) note(`frame: ${f.url().replace(token, '<token>')}`);
+  note(`cookies: ${(await ctx.cookies()).map(c => `${c.name} sameSite=${c.sameSite} secure=${c.secure}`).join(', ') || '(none)'}`);
 } finally {
   await browser.close();
   parent.close();
 }
+for (const d of diag) console.log('diag: ' + d);
 console.log(`loaded: ${loaded}`);
