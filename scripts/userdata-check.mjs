@@ -82,7 +82,7 @@ async function openPage(browser, port, label) {
 	// The workspace-trust question, when it is asked, is answered through the dialog.
 	for (let i = 0; i < 8; i++) {
 		const yes = page.locator('.monaco-dialog-box .monaco-button', { hasText: /^\s*Yes/ }).first();
-		if (await yes.count()) { await yes.click(); note(`${label}: answered the workspace trust dialog`); break; }
+		if (await yes.count()) { note(`${label}: workspace trust dialog answered with: ${(await yes.innerText()).trim()}`); await yes.click(); break; }
 		await sleep(1000);
 	}
 	await sleep(3000);
@@ -108,9 +108,11 @@ async function openFileFromExplorer(page) {
 }
 async function settingFromPage(page) {
 	await runCommand(page, 'Preferences: Open User Settings (JSON)');
-	await page.locator('.tabs-container .tab', { hasText: 'settings.json' }).first().waitFor({ timeout: 20000 });
-	await sleep(1500);
-	return (await editorText(page)).replace(/\s+/g, '');
+	// Read the editor that opened, whatever its tab is called.
+	let text = '';
+	for (let i = 0; i < 20; i++) { text = (await editorText(page)).replace(/\s+/g, ''); if (text.includes('{') && !text.includes(MARKER)) break; await sleep(1000); }
+	note(`tabs after opening the user settings: ${(await page.locator('.tabs-container .tab').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim()).join(' | ')}`);
+	return text;
 }
 
 let exitCode = 0;
