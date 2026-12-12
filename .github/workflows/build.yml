@@ -348,6 +348,24 @@ jobs:
           # fail the step when any line above is false (the report steps still run: they use always())
           if grep -q ': false' "$SM"; then echo "SMOKE FAILED"; exit 1; fi
 
+      # Patch 0008: unsaved text, a setting and the UI state come back after the server restarts on another
+      # port with the same --server-data-dir, in a new browser context with empty storage (as MOSS's
+      # in-memory window session is after a quit). A third start with a fresh data folder is the control.
+      - name: User data kept across a restart on another port (Linux x64 only)
+        if: matrix.id == 'linux-x64'
+        run: |
+          set -euo pipefail
+          echo "dummy-userdata-token-456" > "$RUNNER_TEMP/userdata-token.txt"
+          PROJ="$RUNNER_TEMP/moss-userdata-folder"; mkdir -p "$PROJ"; printf 'saved line\n' > "$PROJ/moss-userdata-probe.txt"
+          set +e
+          node moss-editor/scripts/userdata-check.mjs "$RUNNER_TEMP/pw" "$FINAL" "node$EXE" "$RUNNER_TEMP/userdata-token.txt" "$PROJ" moss-userdata-probe.txt 2>&1 | tee "$RUNNER_TEMP/userdata.txt"
+          rc=${PIPESTATUS[0]}
+          set -e
+          for l in 'text back' 'still unsaved (dirty)' 'setting kept' 'UI state kept (the panel as it was left)' 'file on disk unchanged'; do
+            grep -qxF "$l: true" "$RUNNER_TEMP/userdata.txt" || { echo "USER DATA CHECK FAILED: $l"; exit 1; }
+          done
+          if [ "$rc" != 0 ] || grep -v '^diag:' "$RUNNER_TEMP/userdata.txt" | grep -qE ': false$'; then echo "USER DATA CHECK FAILED"; exit 1; fi
+
       - name: Keep the archive for the release job
         uses: actions/upload-artifact@v4
         with:

@@ -21,12 +21,15 @@ Extensions come from [Open VSX](https://open-vsx.org). Telemetry is off, and the
   - `0005`: the server registers the agent-host channel as unavailable, so a client request is refused at once instead of forking the removed `agentHostMain.js` (each request would otherwise cost up to six failed forks, `MaxRestarts` = 5 in `ServerAgentHostManager`).
   - `0006`: the page config switches the AI features off (`chat.disableAIFeatures`), and with the environment variable `MOSS_EDITOR_FRAMED=1` the connection-token cookie is `SameSite=None; Secure` (a workbench shown in a frame of another site never receives a `Lax` cookie; 127.0.0.1 counts as a secure context) and the page config also sets `window.autoDetectColorScheme`. Without the variable nothing changes.
   - `0007`: the Copilot sign-in wizard asserts `product.defaultChatAgent` when its module is imported, and the overlay drops that key, so the whole workbench stopped at start-up ("Onboarding requires a default chat agent product configuration"). The service the welcome page asks for is now a stand-in that shows nothing.
+  - `0008`: the person's settings, keybindings, snippets, unsaved text (hot-exit backups) and UI state are kept in the server's data folder through the remote connection instead of browser storage, and the workbench's remote URIs use the fixed authority `moss-editor` instead of `127.0.0.1:<port>`, so none of it depends on the port. Based on code-server's patches (`THIRD-PARTY.md`).
 - `.github/workflows/build.yml`: builds the five platforms (Linux x64 and arm64, macOS arm64 and x64, Windows x64) on their own runners, smoke-tests the server, prints sizes and times, and prints each archive's name, bytes and SHA-256. A run on a lane branch, or by hand without `release`, publishes nothing.
 - `release.json`, `CHANGELOG.md`, `release/notes.md`, `scripts/release-*.mjs`, `test/`: the release path (below).
 
 ## Network
 
 MOSS Editor fetches the Open VSX gallery and Open VSX's list of blocked extensions (raw.githubusercontent.com).
+
+The workbench keeps the person's data in the server's data folder (`--server-data-dir`, under `data/User`), not in the browser; its logs, a few caches, the display language and the list of profiles other than the default one stay in browser storage.
 
 ## Notes for the panel embed (not built yet)
 

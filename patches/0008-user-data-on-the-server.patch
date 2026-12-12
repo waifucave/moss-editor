@@ -1,0 +1,368 @@
+MOSS Editor: the person's data is kept in the server's data folder, and none of it is keyed by the port
+
+MOSS shows the web workbench in a window whose browser session lives in memory, so whatever the
+workbench keeps in browser storage is gone after every quit. This patch moves it to the server's
+data folder (--server-data-dir, its "data" folder below), through the remote connection:
+
+- User data: settings, keybindings, snippets, tasks, global storage and the hot-exit backups of
+  unsaved text. The server sends the workbench `userRoamingDataHome`, the `vscode-remote` URI of
+  <server-data-dir>/data/User, in place of `vscode-userdata:/User` (IndexedDB).
+- UI state: application, profile and workspace storage. The server runs the desktop's storage
+  service (SQLite, <server-data-dir>/data/User/globalStorage and .../workspaceStorage/<id>) and
+  serves it on a 'storage' channel; the workbench uses the desktop's storage client on its remote
+  connection, flushed every 5 s like the browser storage. The shared storage is kept in
+  <server-data-dir>/data/User/sharedData instead of a folder of the home folder.
+
+Port independence: the server hands the workbench the fixed remote authority `moss-editor` instead
+of the request's `host:port`, and the browser connects to the host and port the page was served
+from for it. So every `vscode-remote` URI (the folder, each file, the resource recorded inside each
+backup, recent and open editors) and every workspace id (the backup folder, workspace storage,
+extensions' workspace storage) is the same whatever port the server listens on. The authority is
+stable from now on. The CSP, the webview base (0001) and the gallery still use the request's host.
+
+Still in browser storage, by choice: the workbench's logs, the splash colours, a configuration cache
+flag, the display language choice, the list of profiles other than the default one and their
+workspace associations, and local file handles.
+
+Informed by code-server (https://github.com/coder/code-server, MIT), its patches local-storage.diff
+(the user data home from the server) and remote-storage.diff (the desktop storage service on the
+server and its client in the web workbench). See THIRD-PARTY.md.
+
+diff --git a/src/vs/platform/remote/browser/remoteAuthorityResolverService.ts b/src/vs/platform/remote/browser/remoteAuthorityResolverService.ts
+index ca6361ff..2fa3669e 100644
+--- a/src/vs/platform/remote/browser/remoteAuthorityResolverService.ts
++++ b/src/vs/platform/remote/browser/remoteAuthorityResolverService.ts
+@@ -15,7 +15,7 @@ import { URI } from '../../../base/common/uri.js';
+ import { ILogService } from '../../log/common/log.js';
+ import { IProductService } from '../../product/common/productService.js';
+ import { IRemoteAuthorityResolverService, IRemoteConnectionData, RemoteConnectionType, ResolvedAuthority, ResolvedOptions, ResolverResult, WebSocketRemoteConnection, getRemoteAuthorityPrefix } from '../common/remoteAuthorityResolver.js';
+-import { parseAuthorityWithOptionalPort } from '../common/remoteHosts.js';
++import { MOSS_EDITOR_REMOTE_AUTHORITY, parseAuthorityWithOptionalPort } from '../common/remoteHosts.js';
+ 
+ export class RemoteAuthorityResolverService extends Disposable implements IRemoteAuthorityResolverService {
+ 
+@@ -87,7 +87,10 @@ export class RemoteAuthorityResolverService extends Disposable implements IRemot
+ 		performance.mark(`code/didResolveConnectionToken/${authorityPrefix}`);
+ 		this._logService.info(`Resolved connection token (${authorityPrefix}) after ${sw.elapsed()} ms`);
+ 		const defaultPort = (/^https:/.test(mainWindow.location.href) ? 443 : 80);
+-		const { host, port } = parseAuthorityWithOptionalPort(authority, defaultPort);
++		// MOSS Editor: the fixed authority is the server that served this page (its port may change between runs).
++		const { host, port } = authority === MOSS_EDITOR_REMOTE_AUTHORITY
++			? { host: mainWindow.location.hostname, port: mainWindow.location.port ? Number(mainWindow.location.port) : defaultPort }
++			: parseAuthorityWithOptionalPort(authority, defaultPort);
+ 		const result: ResolverResult = { authority: { authority, connectTo: new WebSocketRemoteConnection(host, port), connectionToken } };
+ 		RemoteAuthorities.set(authority, host, port);
+ 		this._cache.set(authority, result);
+diff --git a/src/vs/platform/remote/common/remoteHosts.ts b/src/vs/platform/remote/common/remoteHosts.ts
+index e85d88fc..66ea39d7 100644
+--- a/src/vs/platform/remote/common/remoteHosts.ts
++++ b/src/vs/platform/remote/common/remoteHosts.ts
+@@ -6,6 +6,15 @@
+ import { Schemas } from '../../../base/common/network.js';
+ import { URI } from '../../../base/common/uri.js';
+ 
++/**
++ * MOSS Editor: the remote authority the server hands the web workbench, in place of the request's
++ * `host:port`. Every `vscode-remote` URI, and so every workspace id, backup and stored state, is
++ * keyed by this name and not by the port the server happens to listen on. The browser connects to
++ * the page's own host and port for it. No `+` in it: that would ask for a resolver extension.
++ * Stable from now on: a change would orphan every person's backups and state.
++ */
++export const MOSS_EDITOR_REMOTE_AUTHORITY = 'moss-editor';
++
+ export function getRemoteAuthority(uri: URI): string | undefined {
+ 	return uri.scheme === Schemas.vscodeRemote ? uri.authority : undefined;
+ }
+diff --git a/src/vs/platform/storage/common/storageService.ts b/src/vs/platform/storage/common/storageService.ts
+index 9bb5d71c..092b9458 100644
+--- a/src/vs/platform/storage/common/storageService.ts
++++ b/src/vs/platform/storage/common/storageService.ts
+@@ -10,7 +10,7 @@ import { joinPath } from '../../../base/common/resources.js';
+ import { IStorage, Storage } from '../../../base/parts/storage/common/storage.js';
+ import { IEnvironmentService } from '../../environment/common/environment.js';
+ import { IRemoteService } from '../../ipc/common/services.js';
+-import { AbstractStorageService, isProfileUsingDefaultStorage, StorageScope, WillSaveStateReason } from './storage.js';
++import { AbstractStorageService, IStorageServiceOptions, isProfileUsingDefaultStorage, StorageScope, WillSaveStateReason } from './storage.js';
+ import { ApplicationStorageDatabaseClient, ApplicationSharedStorageDatabaseClient, ProfileStorageDatabaseClient, WorkspaceStorageDatabaseClient } from './storageIpc.js';
+ import { isUserDataProfile, IUserDataProfile } from '../../userDataProfile/common/userDataProfile.js';
+ import { IAnyWorkspaceIdentifier } from '../../workspace/common/workspace.js';
+@@ -34,9 +34,10 @@ export class RemoteStorageService extends AbstractStorageService {
+ 		initialWorkspace: IAnyWorkspaceIdentifier | undefined,
+ 		initialProfiles: { defaultProfile: IUserDataProfile; currentProfile: IUserDataProfile },
+ 		protected readonly remoteService: IRemoteService,
+-		private readonly environmentService: IEnvironmentService
++		private readonly environmentService: IEnvironmentService,
++		options?: IStorageServiceOptions
+ 	) {
+-		super();
++		super(options);
+ 
+ 		this.applicationStorageProfile = initialProfiles.defaultProfile;
+ 		this.applicationStorage = this.createApplicationStorage();
+diff --git a/src/vs/platform/storage/electron-main/storageMainService.ts b/src/vs/platform/storage/electron-main/storageMainService.ts
+index d31880cc..23a77a2b 100644
+--- a/src/vs/platform/storage/electron-main/storageMainService.ts
++++ b/src/vs/platform/storage/electron-main/storageMainService.ts
+@@ -11,7 +11,7 @@ import { IStorage } from '../../../base/parts/storage/common/storage.js';
+ import { INativeEnvironmentService } from '../../environment/common/environment.js';
+ import { IFileService } from '../../files/common/files.js';
+ import { createDecorator } from '../../instantiation/common/instantiation.js';
+-import { ILifecycleMainService, LifecycleMainPhase, ShutdownReason } from '../../lifecycle/electron-main/lifecycleMainService.js';
++import type { ILifecycleMainService, ShutdownReason } from '../../lifecycle/electron-main/lifecycleMainService.js';
+ import { ILogService } from '../../log/common/log.js';
+ import { AbstractStorageService, isProfileUsingDefaultStorage, IStorageService, StorageScope, StorageTarget } from '../common/storage.js';
+ import { ApplicationStorageMain, ApplicationSharedStorageMain, ProfileStorageMain, InMemoryStorageMain, IStorageMain, IStorageMainOptions, WorkspaceStorageMain, IStorageChangeEvent } from './storageMain.js';
+@@ -23,6 +23,14 @@ import { Schemas } from '../../../base/common/network.js';
+ 
+ //#region Storage Main Service (intent: make application, profile and workspace storage accessible to windows from main process)
+ 
++// MOSS Editor: the server reuses this service for the web workbench's state (see serverServices.ts), and
++// lifecycleMainService.js imports Electron, which the server does not have. So only its types are imported,
++// the decorator is looked up by its id (createDecorator returns the one already registered) and the two
++// enum values are kept here.
++const ILifecycleMainServiceDecorator = createDecorator<ILifecycleMainService>('lifecycleMainService');
++const LIFECYCLE_MAIN_PHASE_AFTER_WINDOW_OPEN = 3; // LifecycleMainPhase.AfterWindowOpen
++const SHUTDOWN_REASON_KILL = 2; // ShutdownReason.KILL
++
+ export const IStorageMainService = createDecorator<IStorageMainService>('storageMainService');
+ 
+ export interface IProfileStorageChangeEvent extends IStorageChangeEvent {
+@@ -92,7 +100,7 @@ export class StorageMainService extends Disposable implements IStorageMainServic
+ 		@ILogService private readonly logService: ILogService,
+ 		@INativeEnvironmentService private readonly environmentService: INativeEnvironmentService,
+ 		@IUserDataProfilesMainService private readonly userDataProfilesService: IUserDataProfilesMainService,
+-		@ILifecycleMainService private readonly lifecycleMainService: ILifecycleMainService,
++		@ILifecycleMainServiceDecorator private readonly lifecycleMainService: ILifecycleMainService,
+ 		@IFileService private readonly fileService: IFileService,
+ 		@IUriIdentityService private readonly uriIdentityService: IUriIdentityService,
+ 	) {
+@@ -114,7 +122,7 @@ export class StorageMainService extends Disposable implements IStorageMainServic
+ 
+ 		// Application Storage: Warmup when any window opens
+ 		(async () => {
+-			await this.lifecycleMainService.when(LifecycleMainPhase.AfterWindowOpen);
++			await this.lifecycleMainService.when(LIFECYCLE_MAIN_PHASE_AFTER_WINDOW_OPEN);
+ 
+ 			this.applicationStorage.init();
+ 			this.applicationSharedStorage.init();
+@@ -253,7 +261,7 @@ export class StorageMainService extends Disposable implements IStorageMainServic
+ 	}
+ 
+ 	private createProfileStorage(profile: IUserDataProfile): IStorageMain {
+-		if (this.shutdownReason === ShutdownReason.KILL) {
++		if (this.shutdownReason === SHUTDOWN_REASON_KILL) {
+ 
+ 			// Workaround for native crashes that we see when
+ 			// SQLite DBs are being created even after shutdown
+@@ -292,7 +300,7 @@ export class StorageMainService extends Disposable implements IStorageMainServic
+ 	}
+ 
+ 	private createWorkspaceStorage(workspace: IAnyWorkspaceIdentifier): IStorageMain {
+-		if (this.shutdownReason === ShutdownReason.KILL) {
++		if (this.shutdownReason === SHUTDOWN_REASON_KILL) {
+ 
+ 			// Workaround for native crashes that we see when
+ 			// SQLite DBs are being created even after shutdown
+diff --git a/src/vs/server/node/serverEnvironmentService.ts b/src/vs/server/node/serverEnvironmentService.ts
+index 2bad55ed..9043088f 100644
+--- a/src/vs/server/node/serverEnvironmentService.ts
++++ b/src/vs/server/node/serverEnvironmentService.ts
+@@ -270,6 +270,9 @@ export interface IServerEnvironmentService extends INativeEnvironmentService {
+ export class ServerEnvironmentService extends NativeEnvironmentService implements IServerEnvironmentService {
+ 	@memoize
+ 	override get userRoamingDataHome(): URI { return this.appSettingsHome; }
++	// MOSS Editor: the shared storage the web workbench's UI state uses is kept in the server's data folder, not in the home folder.
++	@memoize
++	override get appSharedDataHome(): URI { return joinPath(this.appSettingsHome, 'sharedData'); }
+ 	@memoize
+ 	get machineSettingsResource(): URI { return joinPath(URI.file(join(this.userDataPath, 'Machine')), 'settings.json'); }
+ 	@memoize
+diff --git a/src/vs/server/node/serverServices.ts b/src/vs/server/node/serverServices.ts
+index 15e4239b..5d875a34 100644
+--- a/src/vs/server/node/serverServices.ts
++++ b/src/vs/server/node/serverServices.ts
+@@ -108,6 +108,10 @@ import { IMcpGalleryManifestService } from '../../platform/mcp/common/mcpGallery
+ import { McpGalleryManifestIPCService } from '../../platform/mcp/common/mcpGalleryManifestServiceIpc.js';
+ import { SANDBOX_HELPER_CHANNEL_NAME, SandboxHelperChannel } from '../../platform/sandbox/common/sandboxHelperIpc.js';
+ import { SandboxHelperService } from '../../platform/sandbox/node/sandboxHelper.js';
++import { StorageDatabaseChannel } from '../../platform/storage/electron-main/storageIpc.js';
++import { StorageMainService } from '../../platform/storage/electron-main/storageMainService.js';
++import type { ILifecycleMainService } from '../../platform/lifecycle/electron-main/lifecycleMainService.js';
++import type { IUserDataProfilesMainService } from '../../platform/userDataProfile/electron-main/userDataProfile.js';
+ 
+ const eventPrefix = 'monacoworkbench';
+ 
+@@ -231,6 +235,19 @@ export async function setupServerServices(connectionToken: ServerConnectionToken
+ 	services.set(INativeMcpDiscoveryHelperService, new SyncDescriptor(NativeMcpDiscoveryHelperService));
+ 
+ 	const instantiationService: IInstantiationService = new InstantiationService(services);
++
++	// MOSS Editor: the web workbench's UI state (application, profile and workspace storage) is kept here, in
++	// the server's data folder (the desktop's SQLite storage), instead of in the browser. The server has no
++	// windows, so its lifecycle is ready at once and never loads or closes a window.
++	const storageMainService = disposables.add(new StorageMainService(
++		logService,
++		environmentService,
++		userDataProfilesService as unknown as IUserDataProfilesMainService,
++		{ when: () => Promise.resolve(), onWillLoadWindow: Event.None, onWillShutdown: Event.None } as unknown as ILifecycleMainService,
++		fileService,
++		uriIdentityService,
++	));
++
+ 	services.set(ILanguagePackService, instantiationService.createInstance(NativeLanguagePackService));
+ 
+ 	const ptyHostStarter = instantiationService.createInstance(
+@@ -411,6 +428,8 @@ export async function setupServerServices(connectionToken: ServerConnectionToken
+ 
+ 		socketServer.registerChannel(SANDBOX_HELPER_CHANNEL_NAME, new SandboxHelperChannel(new SandboxHelperService()));
+ 
++		socketServer.registerChannel('storage', disposables.add(new StorageDatabaseChannel(logService, storageMainService)));
++
+ 		socketServer.registerChannel(REMOTE_TERMINAL_CHANNEL_NAME, new RemoteTerminalChannel(environmentService, logService, ptyHostService, productService, extensionManagementService, configurationService));
+ 
+ 		const remoteExtensionsScanner = new RemoteExtensionsScannerService(instantiationService.createInstance(ExtensionManagementCLI, productService.extensionsForceVersionByQuality ?? [], logService), environmentService, userDataProfilesService, extensionsScannerService, logService, extensionGalleryService, languagePackService, extensionManagementService);
+diff --git a/src/vs/server/node/webClientServer.ts b/src/vs/server/node/webClientServer.ts
+index 29fef39a..69510327 100644
+--- a/src/vs/server/node/webClientServer.ts
++++ b/src/vs/server/node/webClientServer.ts
+@@ -28,6 +28,7 @@ import { CharCode } from '../../base/common/charCode.js';
+ import { IExtensionManifest } from '../../platform/extensions/common/extensions.js';
+ import { ICSSDevelopmentService } from '../../platform/cssDev/node/cssDevService.js';
+ import { htmlAttributeEncodeValue } from '../../base/common/strings.js';
++import { MOSS_EDITOR_REMOTE_AUTHORITY } from '../../platform/remote/common/remoteHosts.js';
+ 
+ const textMimeType: { [ext: string]: string | undefined } = {
+ 	'.html': 'text/html',
+@@ -411,7 +412,11 @@ export class WebClientServer {
+ 		const callbackRoute = posix.join(basePath, this._productPath, CALLBACK_PATH);
+ 		const webExtensionRoute = posix.join(basePath, this._productPath, WEB_EXTENSION_PATH);
+ 
+-		const resolveWorkspaceURI = (defaultLocation?: string) => defaultLocation && URI.file(resolve(defaultLocation)).with({ scheme: Schemas.vscodeRemote, authority: remoteAuthority });
++		// MOSS Editor: the workbench's remote URIs use a fixed authority, not the request's host:port, so
++		// that workspace ids, backups and stored state do not depend on the port. The page still connects
++		// to the host and port it was served from. The CSP, the webview base and the gallery keep the real host.
++		const workspaceAuthority = useTestResolver ? remoteAuthority : MOSS_EDITOR_REMOTE_AUTHORITY;
++		const resolveWorkspaceURI = (defaultLocation?: string) => defaultLocation && URI.file(resolve(defaultLocation)).with({ scheme: Schemas.vscodeRemote, authority: workspaceAuthority });
+ 
+ 		const filePath = FileAccess.asFileUri(`vs/code/browser/workbench/workbench${this._environmentService.isBuilt ? '' : '-dev'}.html`).fsPath;
+ 		const authSessionInfo = !this._environmentService.isBuilt && this._environmentService.args['github-auth'] ? {
+@@ -445,7 +450,9 @@ export class WebClientServer {
+ 		}
+ 
+ 		const workbenchWebConfiguration = {
+-			remoteAuthority,
++			remoteAuthority: workspaceAuthority,
++			// MOSS Editor: the person's settings, keybindings, snippets, global storage and backups live in the server's data folder.
++			userRoamingDataHome: this._environmentService.userRoamingDataHome.with({ scheme: Schemas.vscodeRemote, authority: workspaceAuthority }),
+ 			serverBasePath: basePath,
+ 			_wrapWebWorkerExtHostInIframe,
+ 			developmentOptions: { enableSmokeTestDriver: this._environmentService.args['enable-smoke-test-driver'] ? true : undefined, logLevel: this._logService.getLevel() },
+diff --git a/src/vs/workbench/browser/web.api.ts b/src/vs/workbench/browser/web.api.ts
+index 5d529989..18faaa85 100644
+--- a/src/vs/workbench/browser/web.api.ts
++++ b/src/vs/workbench/browser/web.api.ts
+@@ -314,6 +314,12 @@ export interface IWorkbenchConstructionOptions {
+ 	 */
+ 	readonly configurationDefaults?: Record<string, unknown>;
+ 
++	/**
++	 * MOSS Editor: where the user data lives (settings, keybindings, snippets, global storage,
++	 * backups). The server sends a folder of its data folder, so nothing depends on browser storage.
++	 */
++	readonly userRoamingDataHome?: UriComponents;
++
+ 	//#endregion
+ 
+ 	//#region Profile options
+diff --git a/src/vs/workbench/browser/web.main.ts b/src/vs/workbench/browser/web.main.ts
+index 6ddf8a17..c0ef0152 100644
+--- a/src/vs/workbench/browser/web.main.ts
++++ b/src/vs/workbench/browser/web.main.ts
+@@ -34,6 +34,7 @@ import { ISignService } from '../../platform/sign/common/sign.js';
+ import { SignService } from '../../platform/sign/browser/signService.js';
+ import { IWorkbenchConstructionOptions, IWorkbench, IWorkspace, ITunnel } from './web.api.js';
+ import { BrowserStorageService } from '../services/storage/browser/storageService.js';
++import { NativeWorkbenchStorageService } from '../services/storage/electron-browser/storageService.js';
+ import { IStorageService } from '../../platform/storage/common/storage.js';
+ import { toLocalISOString } from '../../base/common/date.js';
+ import { isWorkspaceToOpen, isFolderToOpen } from '../../platform/window/common/window.js';
+@@ -484,7 +485,7 @@ export class BrowserMain extends Disposable {
+ 				serviceCollection.set(IWorkbenchConfigurationService, service);
+ 				return service;
+ 			}),
+-			this.createStorageService(workspace, logService, userDataProfileService).then(service => {
++			this.createStorageService(workspace, logService, userDataProfileService, { environmentService, userDataProfilesService, remoteAgentService }).then(service => {
+ 				serviceCollection.set(IStorageService, service);
+ 				return service;
+ 			})
+@@ -609,7 +610,24 @@ export class BrowserMain extends Disposable {
+ 		}));
+ 	}
+ 
+-	protected async createStorageService(workspace: IAnyWorkspaceIdentifier, logService: ILogService, userDataProfileService: IUserDataProfileService): Promise<IStorageService> {
++	protected async createStorageService(workspace: IAnyWorkspaceIdentifier, logService: ILogService, userDataProfileService: IUserDataProfileService, remote?: { environmentService: IBrowserWorkbenchEnvironmentService; userDataProfilesService: IUserDataProfilesService; remoteAgentService: IRemoteAgentService }): Promise<IStorageService> {
++
++		// MOSS Editor: with a remote connection the UI state (application, profile and workspace storage) is kept
++		// by the server in its data folder, through the remote's 'storage' channel, instead of in IndexedDB.
++		// Flushed every 5 s like the browser storage, because a closing page cannot wait for a flush.
++		const connection = remote?.remoteAgentService.getConnection();
++		if (remote && connection) {
++			const remoteStorageService = new NativeWorkbenchStorageService(workspace, userDataProfileService, remote.userDataProfilesService, connection, remote.environmentService, { flushInterval: 5 * 1000 });
++			try {
++				await remoteStorageService.initialize();
++				this.onWillShutdownDisposables.add(toDisposable(() => remoteStorageService.close()));
++				return remoteStorageService;
++			} catch (error) {
++				onUnexpectedError(error);
++				logService.error('Remote storage could not start; the UI state is kept in the browser for this window', error);
++			}
++		}
++
+ 		const storageService = new BrowserStorageService(workspace, userDataProfileService, logService);
+ 
+ 		try {
+diff --git a/src/vs/workbench/services/environment/browser/environmentService.ts b/src/vs/workbench/services/environment/browser/environmentService.ts
+index a448fc10..4d43dabe 100644
+--- a/src/vs/workbench/services/environment/browser/environmentService.ts
++++ b/src/vs/workbench/services/environment/browser/environmentService.ts
+@@ -107,7 +107,7 @@ export class BrowserWorkbenchEnvironmentService implements IBrowserWorkbenchEnvi
+ 	get logFile(): URI { return joinPath(this.windowLogsPath, 'window.log'); }
+ 
+ 	@memoize
+-	get userRoamingDataHome(): URI { return URI.file('/User').with({ scheme: Schemas.vscodeUserData }); }
++	get userRoamingDataHome(): URI { return this.options.userRoamingDataHome ? URI.revive(this.options.userRoamingDataHome) : URI.file('/User').with({ scheme: Schemas.vscodeUserData }); }
+ 
+ 	@memoize
+ 	get argvResource(): URI { return joinPath(this.userRoamingDataHome, 'argv.json'); }
+diff --git a/src/vs/workbench/services/storage/electron-browser/storageService.ts b/src/vs/workbench/services/storage/electron-browser/storageService.ts
+index 6a02706a..05b1e594 100644
+--- a/src/vs/workbench/services/storage/electron-browser/storageService.ts
++++ b/src/vs/workbench/services/storage/electron-browser/storageService.ts
+@@ -3,11 +3,11 @@
+  *  Licensed under the MIT License. See License.txt in the project root for license information.
+  *--------------------------------------------------------------------------------------------*/
+ 
+-import { IMainProcessService } from '../../../../platform/ipc/common/mainProcessService.js';
++import { IRemoteService } from '../../../../platform/ipc/common/services.js';
+ import { IStorage, Storage, MigratingStorage } from '../../../../base/parts/storage/common/storage.js';
+ import { RemoteStorageService } from '../../../../platform/storage/common/storageService.js';
+ import { FallbackApplicationStorageDatabaseClient, ApplicationSharedStorageDatabaseClient } from '../../../../platform/storage/common/storageIpc.js';
+-import { StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
++import { IStorageServiceOptions, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+ import { IUserDataProfilesService } from '../../../../platform/userDataProfile/common/userDataProfile.js';
+ import { IAnyWorkspaceIdentifier } from '../../../../platform/workspace/common/workspace.js';
+ import { IUserDataProfileService } from '../../userDataProfile/common/userDataProfile.js';
+@@ -19,10 +19,11 @@ export class NativeWorkbenchStorageService extends RemoteStorageService {
+ 		workspace: IAnyWorkspaceIdentifier | undefined,
+ 		private readonly userDataProfileService: IUserDataProfileService,
+ 		userDataProfilesService: IUserDataProfilesService,
+-		mainProcessService: IMainProcessService,
++		mainProcessService: Pick<IRemoteService, 'getChannel'>, // MOSS Editor: the web workbench passes its remote connection
+ 		private readonly workbenchEnvironmentService: IWorkbenchEnvironmentService,
++		options?: IStorageServiceOptions,
+ 	) {
+-		super(workspace, { currentProfile: userDataProfileService.currentProfile, defaultProfile: userDataProfilesService.defaultProfile }, mainProcessService, workbenchEnvironmentService);
++		super(workspace, { currentProfile: userDataProfileService.currentProfile, defaultProfile: userDataProfilesService.defaultProfile }, mainProcessService as IRemoteService, workbenchEnvironmentService, options);
+ 
+ 		this.registerListeners();
+ 	}
