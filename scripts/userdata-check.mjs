@@ -81,7 +81,7 @@ async function openPage(browser, port, label) {
 	await row.waitFor({ timeout: 90000 });
 	// The workspace-trust question, when it is asked, is answered through the dialog.
 	for (let i = 0; i < 8; i++) {
-		const yes = page.locator('.monaco-dialog-box .monaco-button', { hasText: /trust/i }).first();
+		const yes = page.locator('.monaco-dialog-box .monaco-button', { hasText: /^\s*Yes/ }).first();
 		if (await yes.count()) { await yes.click(); note(`${label}: answered the workspace trust dialog`); break; }
 		await sleep(1000);
 	}
@@ -127,6 +127,14 @@ try {
 	const a = await startServer(PORT_A, D, 'A');
 	const pa = await openPage(browser, PORT_A, 'A');
 	await openFileFromExplorer(pa.page);
+	// The web workbench saves after 1 s by default; auto save is turned off through the page first, so the
+	// text stays unsaved (this is also a setting changed through the page).
+	let autoSaveOff = false;
+	for (let i = 0; i < 2 && !autoSaveOff; i++) {
+		await runCommand(pa.page, 'File: Toggle Auto Save');
+		for (let j = 0; j < 15 && !autoSaveOff; j++) { autoSaveOff = /"files\.autoSave"\s*:\s*"off"/.test(settingsOnDisk(D)); if (!autoSaveOff) await sleep(1000); }
+	}
+	console.log(`auto save turned off through the page: ${autoSaveOff}`);
 	await pa.page.locator('.part.editor .monaco-editor .view-lines').first().click();
 	await pa.page.keyboard.press('Control+End');
 	await pa.page.keyboard.type(MARKER);
@@ -162,7 +170,7 @@ try {
 	row('text back', textB.includes(MARKER) && tabsB === 1);
 	row('still unsaved (dirty)', dirtyB);
 	const settingB = await settingFromPage(pb.page);
-	row('setting kept', settingB.includes('"editor.minimap.enabled":false'));
+	row('setting kept', settingB.includes('"editor.minimap.enabled":false') && settingB.includes('"files.autoSave":"off"'));
 	row('UI state kept (the panel as it was left)', panelBefore !== panelAfter && panelB === panelAfter);
 	row('file on disk unchanged', readFileSync(filePath, 'utf8') === original);
 	await pb.ctx.close();
@@ -181,7 +189,11 @@ try {
 	await pc.ctx.close();
 	await stopServer(c);
 	row('file on disk unchanged after all three runs', readFileSync(filePath, 'utf8') === original);
-	row('the data folder holds the backups and settings.json', existsSync(join(D, 'data', 'User', 'Backups')) && existsSync(join(D, 'data', 'User', 'settings.json')));
+	const U = join(D, 'data', 'User');
+	const workspaceDbs = filesUnder(join(U, 'workspaceStorage')).filter(f => f.endsWith('state.vscdb'));
+	note(`data folder: workspace state databases: ${workspaceDbs.length}`);
+	row('the data folder holds the backups, settings.json and the UI state databases', existsSync(join(U, 'Backups')) && existsSync(join(U, 'settings.json'))
+		&& existsSync(join(U, 'globalStorage', 'state.vscdb')) && workspaceDbs.length > 0 && existsSync(join(U, 'sharedData', 'sharedStorage', 'state.vscdb')));
 } catch (e) {
 	note(`error: ${e && e.stack ? e.stack.split('\n').slice(0, 4).join(' | ') : e}`);
 	exitCode = 1;
