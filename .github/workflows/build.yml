@@ -214,6 +214,7 @@ jobs:
           cp vscode/LICENSE.txt "$FINAL/LICENSE.txt"
           cp vscode/ThirdPartyNotices.txt "$FINAL/ThirdPartyNotices.txt"
           cp moss-editor/LICENSE "$FINAL/LICENSE-MOSS-EDITOR.txt"
+          cp moss-editor/THIRD-PARTY.md "$FINAL/THIRD-PARTY.md"
           mkdir -p "$FINAL/node_modules/@microsoft/copilot-sdk"
           cp moss-editor/stubs/copilot-sdk/* "$FINAL/node_modules/@microsoft/copilot-sdk/"
           echo "top folder of the archive:"
@@ -232,8 +233,7 @@ jobs:
           echo "ARCH_FILE=$ARCH_FILE" >> "$GITHUB_ENV"
           echo "STEP-SECONDS package $(( $(date +%s) - S ))" | tee -a "$RUNNER_TEMP/timings.txt"
 
-      - name: Playwright with Chromium (Linux x64 only, for the framed check)
-        if: matrix.id == 'linux-x64'
+      - name: Playwright with Chromium (for the server storage check; on Linux x64 also the framed and user data checks)
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/pw"
@@ -291,7 +291,7 @@ jobs:
             console.log('webview base is not a Microsoft CDN: '+(ok&&!(prod&&/vscode-cdn|microsoft/i.test(prod))));
             console.log('webview base value: '+val);
           " | tee -a "$SM"
-          line "the archive holds LICENSE.txt and ThirdPartyNotices.txt" "$(if [ -s "$OUT/LICENSE.txt" ] && [ -s "$OUT/ThirdPartyNotices.txt" ] && [ -s "$OUT/LICENSE-MOSS-EDITOR.txt" ]; then echo true; else echo false; fi)"
+          line "the archive holds LICENSE.txt, ThirdPartyNotices.txt and THIRD-PARTY.md" "$(if [ -s "$OUT/LICENSE.txt" ] && [ -s "$OUT/ThirdPartyNotices.txt" ] && [ -s "$OUT/LICENSE-MOSS-EDITOR.txt" ] && [ -s "$OUT/THIRD-PARTY.md" ]; then echo true; else echo false; fi)"
           line "the Copilot SDK is left out (only the stub remains)" "$(if find "$OUT/node_modules/@microsoft" -maxdepth 1 -name 'copilot-sdk-*' | grep -q . || [ -e "$OUT/node_modules/@microsoft/copilot-sdk/copilot-sdk" ]; then echo false; else echo true; fi)"
           line "nls.metadata.json is left out" "$(if [ -e "$OUT/out/nls.metadata.json" ]; then echo false; else echo true; fi)"
           if [ "$PLATFORM" = "win32" ]; then LAUNCH="$OUT/bin/moss-editor-server.cmd"; else LAUNCH="$OUT/bin/moss-editor-server"; fi
@@ -347,6 +347,20 @@ jobs:
           echo "STEP-SECONDS smoke $(( $(date +%s) - S ))" | tee -a "$RUNNER_TEMP/timings.txt"
           # fail the step when any line above is false (the report steps still run: they use always())
           if grep -q ': false' "$SM"; then echo "SMOKE FAILED"; exit 1; fi
+
+      # Patch 0008, every platform: the server's SQLite storage loads (globalStorage/state.vscdb is written at
+      # start) and a page's workspace state reaches the server's data folder. Without it the workbench would
+      # fall back to browser storage with only a log line.
+      - name: Server storage (every platform)
+        run: |
+          set -euo pipefail
+          set +e
+          node moss-editor/scripts/server-storage-check.mjs "$RUNNER_TEMP/pw" "$FINAL" "node$EXE" 2>&1 | tee "$RUNNER_TEMP/storage.txt"
+          rc=${PIPESTATUS[0]}
+          set -e
+          grep -qxF 'server storage: true' "$RUNNER_TEMP/storage.txt" || { echo "SERVER STORAGE CHECK FAILED: server storage"; exit 1; }
+          grep -qxF 'state written through the server: true' "$RUNNER_TEMP/storage.txt" || { echo "SERVER STORAGE CHECK FAILED: state written through the server"; exit 1; }
+          [ "$rc" = 0 ] || { echo "SERVER STORAGE CHECK FAILED"; exit 1; }
 
       # Patch 0008: unsaved text, a setting and the UI state come back after the server restarts on another
       # port with the same --server-data-dir, in a new browser context with empty storage (as MOSS's

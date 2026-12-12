@@ -25,6 +25,7 @@ Inside each archive, in its top folder:
 - `LICENSE.txt`: the Code - OSS licence (MIT).
 - `ThirdPartyNotices.txt`: the notices of the third-party components in the build.
 - `LICENSE-MOSS-EDITOR.txt`: the licence (MIT) of the MOSS Editor patch set.
+- `THIRD-PARTY.md`: the notice and licence (MIT) of code-server, whose patches patch 0008 is based on.
 
 ## Trademarks
 

@@ -20,6 +20,9 @@ backup, recent and open editors) and every workspace id (the backup folder, work
 extensions' workspace storage) is the same whatever port the server listens on. The authority is
 stable from now on. The CSP, the webview base (0001) and the gallery still use the request's host.
 
+"Developer: Reset User Data" clears only browser storage, so it is not offered when the user data is
+on the server; nothing deletes the server's data folder.
+
 Still in browser storage, by choice: the workbench's logs, the splash colours, a configuration cache
 flag, the display language choice, the list of profiles other than the default one and their
 workspace associations, and local file handles.
@@ -275,7 +278,7 @@ index 5d529989..18faaa85 100644
  
  	//#region Profile options
 diff --git a/src/vs/workbench/browser/web.main.ts b/src/vs/workbench/browser/web.main.ts
-index 6ddf8a17..c0ef0152 100644
+index 6ddf8a17..f955f6b5 100644
 --- a/src/vs/workbench/browser/web.main.ts
 +++ b/src/vs/workbench/browser/web.main.ts
 @@ -34,6 +34,7 @@ import { ISignService } from '../../platform/sign/common/sign.js';
@@ -295,7 +298,19 @@ index 6ddf8a17..c0ef0152 100644
  				serviceCollection.set(IStorageService, service);
  				return service;
  			})
-@@ -609,7 +610,24 @@ export class BrowserMain extends Disposable {
+@@ -554,7 +555,10 @@ export class BrowserMain extends Disposable {
+ 		if (indexedDB) {
+ 			userDataProvider = new IndexedDBFileSystemProvider(Schemas.vscodeUserData, indexedDB, userDataStore, true);
+ 			this.indexedDBFileSystemProviders.push(userDataProvider);
+-			this.registerDeveloperActions(userDataProvider);
++			// MOSS Editor: "Reset User Data" clears only browser storage; with the user data on the server it would not do what it says, so it is not offered then.
++			if (environmentService.userRoamingDataHome.scheme === Schemas.vscodeUserData) {
++				this.registerDeveloperActions(userDataProvider);
++			}
+ 		} else {
+ 			logService.info('Using in-memory user data provider');
+ 			userDataProvider = new InMemoryFileSystemProvider();
+@@ -609,7 +613,24 @@ export class BrowserMain extends Disposable {
  		}));
  	}
  

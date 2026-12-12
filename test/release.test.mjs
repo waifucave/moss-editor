@@ -107,7 +107,7 @@ test('the release notes carry the table, the start command, the licence files an
   assert.ok(archivesTable(files).split('\n').length === 7);
   for (const s of ['Code - OSS 1.150.0', 'MIT', 'Open VSX',
     'bin/moss-editor-server --host 127.0.0.1 --port <port> --connection-token-file <file>',
-    'LICENSE.txt', 'ThirdPartyNotices.txt', 'LICENSE-MOSS-EDITOR.txt',
+    'LICENSE.txt', 'ThirdPartyNotices.txt', 'LICENSE-MOSS-EDITOR.txt', 'THIRD-PARTY.md',
     'are trademarks of Microsoft. MOSS Editor is not affiliated with or endorsed by Microsoft.'])
     assert.ok(text.includes(s), s);
 });
