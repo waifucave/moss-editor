@@ -22,7 +22,7 @@ const original = readFileSync(filePath, 'utf8');
 const D = mkdtempSync(join(tmpdir(), 'moss-userdata-'));
 const D2 = mkdtempSync(join(tmpdir(), 'moss-userdata-fresh-'));
 const diag = [];
-const note = t => { if (diag.length < 200) diag.push(hide(t).slice(0, 300)); };
+const note = t => { if (diag.length < 200) diag.push(hide(t).slice(0, 700)); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const rows = [];
 const row = (name, ok) => { rows.push([name, !!ok]); };
@@ -79,19 +79,26 @@ async function openPage(browser, port, label) {
 	await page.locator('.monaco-workbench').waitFor({ timeout: 90000 });
 	const row = page.locator('.explorer-folders-view .monaco-list-row', { hasText: fileName }).first();
 	await row.waitFor({ timeout: 90000 });
-	// The workspace-trust question, when it is asked, is answered through the dialog.
-	for (let i = 0; i < 8; i++) {
-		const yes = page.locator('.monaco-dialog-box .monaco-button', { hasText: /^\s*Yes/ }).first();
-		if (await yes.count()) { note(`${label}: workspace trust dialog answered with: ${(await yes.innerText()).trim()}`); await yes.click(); break; }
-		await sleep(1000);
-	}
+	page.mossLabel = label;
+	for (let i = 0; i < 8; i++) { if (await answerDialog(page)) break; await sleep(1000); }
 	await sleep(3000);
 	return { ctx, page };
+}
+// The workspace-trust question, when it is asked (it can come late), is answered "I trust" through the dialog.
+async function answerDialog(page) {
+	const box = page.locator('.monaco-dialog-box');
+	if (!(await box.count())) return false;
+	const buttons = (await box.first().locator('.monaco-button').allInnerTexts()).map(t => t.trim());
+	note(`${page.mossLabel}: dialog: ${(await box.first().innerText()).replace(/\s+/g, ' ').slice(0, 160)}; buttons: ${buttons.join(' | ')}`);
+	const yes = box.first().locator('.monaco-button', { hasText: /trust/i, hasNotText: /don.t|do not|not trust/i }).first();
+	if (await yes.count()) { await yes.click(); await sleep(1500); return true; }
+	return false;
 }
 const panelVisible = page => page.evaluate(() => { const p = document.querySelector('.part.panel'); return !!p && p.offsetParent !== null && p.getBoundingClientRect().height > 0; });
 const editorText = page => page.evaluate(() => [...document.querySelectorAll('.part.editor .monaco-editor .view-lines')].filter(e => e.offsetParent !== null).map(e => e.innerText).join('\n').replace(/ /g, ' '));
 const fileTabs = page => page.locator('.tabs-container .tab', { hasText: fileName });
 async function runCommand(page, label) {
+	await answerDialog(page);
 	await page.keyboard.press('Escape');
 	await page.keyboard.press('F1');
 	await page.locator('.quick-input-widget').waitFor({ state: 'visible', timeout: 10000 });
@@ -102,7 +109,21 @@ async function runCommand(page, label) {
 	await sleep(1500);
 }
 async function openFileFromExplorer(page) {
-	await page.locator('.explorer-folders-view .monaco-list-row', { hasText: fileName }).first().click();
+	await answerDialog(page);
+	try {
+		await page.locator('.explorer-folders-view .monaco-list-row', { hasText: fileName }).first().click({ timeout: 10000 });
+	} catch (e) {
+		// Something covers the Explorer: open the folder's file through Quick Open instead (the same URI).
+		note(`${page.mossLabel}: Explorer click failed (${String(e.message).split('\n').slice(-3).join(' ').slice(0, 200)}); using Quick Open`);
+		await answerDialog(page);
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Control+P');
+		await page.locator('.quick-input-widget').waitFor({ state: 'visible', timeout: 10000 });
+		await page.keyboard.type(fileName);
+		const item = page.locator('.quick-input-list .monaco-list-row', { hasText: fileName }).first();
+		await item.waitFor({ timeout: 15000 });
+		await item.click();
+	}
 	await fileTabs(page).first().waitFor({ timeout: 20000 });
 	await sleep(1500);
 }
